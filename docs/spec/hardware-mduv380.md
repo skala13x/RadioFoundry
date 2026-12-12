@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 
 # TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)
 
@@ -58,7 +59,8 @@ power latch, the RX supply switches, the PA enables, the APC DAC, the RX audio m
 ## 2. MCU, clocks, RF chips
 
 The application has 720 KB in flash sectors 3-9. The default build includes Spectrum and P25 Phase 2. The maximal
-CI configuration disables `CONFIG_P25_PHASE2` so Spectrum and the other enabled options fit that region.
+CI configuration disables `CONFIG_P25_PHASE2` and enables `LTO_3P`, including third-party code in link time
+optimization, so Spectrum and the other enabled options fit that region.
 The Chinese CI profile keeps both features, with Spanish and satellite tracking disabled to make room for Chinese.
 
 As the DM-1701: an 8 MHz HSE, PLL M 8, N 288, P 4, Q 6, SYSCLK 72 MHz, AHB /1, APB2 72 MHz, APB1 36 MHz, flash latency
