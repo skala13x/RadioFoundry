@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 Sandro Kalatozishvili
+
 # Proprietary AMBE codec material and stock firmware: never commit
 codec/
 *.codec
@@ -39,5 +43,11 @@ personal_notes.md
 
 # Local agent notes and settings (machine-specific; may name private hosts)
 *.local.md
-.agents/
+# Only the shared fork sync skill is tracked under .agents/.
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/sync-main/
+.agents/skills/sync-main/*
+!.agents/skills/sync-main/SKILL.md
 .claude/

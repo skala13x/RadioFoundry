@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 
 # Notes for coding agents
 
@@ -152,3 +154,14 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 - **Remove `build/ci` when you're done with CI.** `tools/ci.sh` prunes each build tree once it built clean, so a run
   leaves the logs and images there (small) plus the tree of any configuration that failed. Delete it (`rm -rf build/ci`)
   once the run passes and you move on to other work. `RFOUNDRY_CI_PRUNE=0` keeps every tree (5-6 GB for a full run).
+
+## Fork main workflow
+
+On this fork's `main`, use [sync-main](.agents/skills/sync-main/SKILL.md) when asked to catch up with main or upstream.
+Our `main` combines `upstream/main`, the Spectrum PR branch and the owner's custom changes. Spectrum's upstream PR
+stays on its own feature branch. The `personal` branch is no longer a sync source.
+
+The owner uses only DM-32 (`BOARD=dm32`). Routine synchronization is fetch, merge and push, without full CI, all-board
+builds or the complete host suite. If validation is needed, use only the DM-32 build and targeted tests relevant to it.
+Respect requests to leave changes uncommitted or local-only. These preferences apply to custom work on this fork;
+upstream PRs follow the contribution requirements above.
