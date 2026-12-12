@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 Sandro Kalatozishvili
 #
 # The radio's strings in 中文 (zh; docs/dev/translating.md). Kept in step with the source by
 # tools/i18n.py --sync: translate the empty msgstr lines; an empty one shows the English.
@@ -5513,6 +5514,11 @@ msgstr "正在接收 "
 msgctxt "DUAL_STATE_MUTED"
 msgid ", muted"
 msgstr "，已静音"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_HINT_BACK_SELECT"
+msgid "# options  Back A/B"
+msgstr "# 选项  返回 A/B"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_B"

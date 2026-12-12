@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
@@ -1468,6 +1469,23 @@ static void load_channel(void)
 void sim_lock_on_back(bool on)
 {
 	board.lock_on_back = on;
+}
+
+void sim_dual_back_select(bool on)
+{
+	board.dual_back_select = on;
+}
+
+static bool ab_key_available = true;
+
+void sim_ab_key_available(bool on)
+{
+	ab_key_available = on;
+}
+
+bool ui_svc_ab_key(void)
+{
+	return ab_key_available && ui_has_action(ACT_AB);
 }
 
 void sim_no_key_lock(bool on)

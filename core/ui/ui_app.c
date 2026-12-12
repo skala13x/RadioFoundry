@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The UI's behavior (docs/ux/information-architecture.md, docs/spec/ui.md): the navigation stack, the keys with
 // one meaning everywhere (P3), Home, quick settings, banners and interruptions, key lock, Recent. No RTOS: ui.c
 // runs it in the UI task and the host simulator runs it on a PC.
@@ -2201,6 +2202,16 @@ void ui_app_key(const input_event_t *ev)
 			return;
 		ev = &home_ev;
 	}
+#if CONFIG_DUAL_WATCH
+	input_event_t dual_ev;
+	if (board.dual_back_select && sp == 0 && ui_st.dual.on && !ui_st.entry && !ui_st.locked &&
+	    ev->action == ACT_BACK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		// Reuse the pane actions, including the A/B beep after its receiver switch.
+		dual_ev = *ev;
+		dual_ev.action = ev->gesture == GESTURE_PRESS ? ACT_AB : ACT_VFO_TOGGLE;
+		ev = &dual_ev;
+	}
+#endif
 	dirty = true;
 	last_key_ms = now;
 	last_use_ms = now;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The board descriptor: everything the core may know about the radio it runs on.
 // Core code reads this at run time; it never tests a radio define.
 #ifndef HAL_BOARD_H
@@ -138,6 +139,8 @@ typedef struct {
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
+	// Dual-watch Home: Back selects A/B; hold toggles the selected pane's channel/VFO. Entry keeps Back as delete.
+	bool dual_back_select;
 	// No key lock at all (a mobile: nothing presses its keys in a pocket, and its hand mic may be its only keypad). No
 	// hold locks and auto lock never fires; a held QUICK is a QUICK press and a held CONTEXT off a DMR channel a CONTEXT
 	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and

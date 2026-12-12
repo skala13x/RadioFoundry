@@ -43,7 +43,8 @@ Pass criteria:
   unchanged, dual.sel=b; SCAN stop: scan=off within 1 s, still off 2 s later (the UI didn't start it again), and
   zone_pos the new B.
 - test_dual_watch_zone_keys: (zone of 2+ channels, 2+ zones, a build with ui.ab_key) dual watch; with ui.ab_key=1 Right
-  puts dual.a on another zone and Left back on its own, dual.sel and dual.b unchanged; with ui.ab_key=0 Right selects B.
+  puts dual.a on another zone and Left back on its own, dual.sel and dual.b unchanged. ui.dual_back_select=1 keeps
+  these zone functions too; with neither A/B control, Right selects B.
 - test_dual_watch_second_receiver_bench (rf, a radio with dual.receivers=2, a bench that sends FM): dual watch of the
   two VFOs, B on --fm-mhz and A 25 kHz above, both FM; while the bench sends FM on B the second receiver shows
   rx2.active=1 and rx2.heard=1 (its audio on the speaker) and dual.at stays a; after it, rx2.active=0.
@@ -97,7 +98,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import skip
+from rfoundry_hil import LONG, skip
 from rfoundry_debug import DebugLinkError, as_int
 from hil_config import rig
 
@@ -505,13 +506,15 @@ def test_dual_watch_debug_link(radio):
 @pytest.mark.feature("dual_watch")
 def test_dual_watch_zone_keys(radio):
     """Left / Right in dual watch (issue #1434): with an A/B action in the key map they move the selected channel to
-    the next / previous zone and the selection stays; without one they select B / A."""
+    the next / previous zone and the selection stays. Back pane controls also retain zone stepping; without either
+    control they select B / A."""
     need_scan(radio)
     on_channel(radio, 2)
     f = features(radio)
     if f.get("dual.built") != "1" or "dual.stops" not in f:
         skip("not_built", "built without CONFIG_DUAL_WATCH, or a build before dual.stops")
-    ab_key = radio.link.view(["link"]).get("ui.ab_key")
+    keys = radio.link.view(["link"])
+    ab_key = keys.get("ui.ab_key")
     if ab_key is None:
         skip("not_built", "a build before ui.ab_key")
     if as_int(radio.core().get("zone_count"), 0) < 2:
@@ -525,7 +528,7 @@ def test_dual_watch_zone_keys(radio):
         f0 = features(radio)
         zone_of = lambda v: v["dual.a"].split(":")[0]
         radio.link.key("right")
-        if ab_key == "1":
+        if ab_key == "1" or keys.get("ui.dual_back_select") == "1":
             # the zone step passes over zones with no channel; with none elsewhere A stays where it is
             deadline = time.monotonic() + 2.0
             while True:
@@ -548,6 +551,44 @@ def test_dual_watch_zone_keys(radio):
             scan_off(radio)
         radio.link.zone(as_int(zone, 0))
         radio.link.zone_pos(a)
+
+@pytest.mark.feature("dual_watch")
+def test_dual_watch_back_controls(radio):
+    """Back selects A/B; holding it toggles only the selected pane's channel/VFO and keeps the watch running."""
+    need_scan(radio)
+    if radio.link.view(["link"]).get("ui.dual_back_select") != "1":
+        skip("no_hw", "the board does not use Back for dual-watch pane controls")
+    if features(radio).get("dual.built") != "1":
+        skip("not_built", "built without CONFIG_DUAL_WATCH")
+    if "VFO" not in radio.features():
+        skip("not_built", "built without the VFO")
+    scan_off(radio)
+    radio.wait_for(lambda v: v.get("ui.dual") == "0", sections=("link",), what="dual-watch UI off")
+    size = on_channel(radio, 2)
+    core = radio.core()
+    pos = as_int(core["zone_pos"], 0)
+    radio.link.scan("dual", (pos + 1) % size)
+    try:
+        wait_features(radio, lambda v: v.get("scan") == "dual", what="dual watch on")
+        wait_ui_dual(radio)
+        before = features(radio)
+        for pane, other in (("b", "a"), ("a", "b")):
+            radio.press("back")
+            selected = wait_features(radio, lambda v: v.get("dual.sel") == pane, what=f"{pane.upper()} selected")
+            assert selected["scan"] == "dual", selected
+            radio.press("back", LONG)
+            vfo = wait_features(radio, lambda v: v.get(f"dual.{pane}", "").startswith("vfo"),
+                                what=f"{pane.upper()} on its VFO")
+            assert (vfo["scan"], vfo["dual.sel"], vfo[f"dual.{other}"]) == ("dual", pane, before[f"dual.{other}"]), vfo
+            radio.press("back", LONG)
+            restored = wait_features(radio, lambda v: v.get(f"dual.{pane}") == before[f"dual.{pane}"],
+                                     what=f"{pane.upper()} back on its channel")
+            assert (restored["scan"], restored["dual.sel"]) == ("dual", pane), restored
+    finally:
+        scan_off(radio)
+        radio.leave_vfo()
+        radio.link.zone_pos(pos)
+
 
 # ── the radio transmits (FM VFO, lowest power) ─────────────────────────────
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include <string.h>
@@ -428,6 +429,7 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.depth, (unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, u.ab_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
+	dl_text(t, "ui.dual_back_select=%u\n", board.dual_back_select);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
 	if (board.display != NULL && board.display->panel != NULL) {
 		// A board's hook fills only what it knows: the rest must read as not known, never as stack contents

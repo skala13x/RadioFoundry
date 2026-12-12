@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // Host simulator for the UI (docs/spec/ui.md 7): the real core/ui code against a simulated board (any display
 // geometry, any of the reference key maps), radio core, codeplug (the usability-test codeplug) and the services of
 // other packages. Key sequences are scripts of logical actions; screens are saved as PNG.
@@ -68,6 +69,10 @@ void sim_set_fit_hook(void (*hook)(const char *src, const char *out));
 void sim_worst(bool on);
 // The board locks with long Back from Home (board.lock_on_back), until set back; sim_reset leaves it
 void sim_lock_on_back(bool on);
+// Dual-watch Back selects A/B and its hold toggles VFO (board.dual_back_select); sim_reset leaves it.
+void sim_dual_back_select(bool on);
+// Simulate reassigning the dedicated A/B key; sim_reset leaves this availability setting.
+void sim_ab_key_available(bool on);
 // No key lock (board.no_key_lock, a mobile), until set back; sim_reset leaves it
 void sim_no_key_lock(bool on);
 // In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it

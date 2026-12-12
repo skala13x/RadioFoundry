@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 # Dual watch
 
 Design for dual watch on Home ([#96](https://github.com/radiofoundry/radiofoundry/issues/96)). Built with
@@ -43,6 +45,11 @@ or the VFO: dual watch is two frequencies, not the two timeslots of one DMR freq
 | **#** **3** while it runs | Another B (**Change B**, the picker) |
 
 A zone scan is in Tools › Scan only (and on a side key set to Scan): tile 7 and SK2 hold are dual watch.
+
+With `board.dual_back_select`, Back on unlocked Home selects the other pane instead of stopping the watch; holding
+Back switches the selected pane between its channel and VFO. Home's arrows retain their zone functions, even when
+the dedicated A/B key is reassigned. Frequency entry and menus retain normal Back behavior.
+Stop the watch through Quick settings, the Dual watch key or the actions menu. The footer says "# options  Back A/B".
 
 <img src="screens/160x120i5/dual_pick.png" width="200" alt="B picker">
 <img src="screens/160x120i5/dual_zones.png" width="200" alt="Zone for B">
@@ -135,7 +142,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 |---|---|
 | **PTT** | Transmits on the selected channel; dual watch goes on after |
 | **Up / Down**, the knob | The selected channel moves through its zone (skipping the other one); on the VFO, a step. Nowhere to go: "Only one channel in this zone", or "No other channel here: A has it" |
-| **Left / Right** (DM-1801 Pro, DM-32UV) | Zone keys, as without dual watch (below): both radios have an A/B key. A key map in use without an A/B action (Settings > Keys can move A/B off a side key, or onto one): selects A / B (a press) |
+| **Left / Right** (DM-1801 Pro, DM-32UV) | Zone keys, as without dual watch (below), when an A/B action or `board.dual_back_select` supplies pane selection. Without either, a press selects A / B |
 | **A/B** key | Selects the other channel |
 | Zone keys (Next / Previous zone, the DM-1701's P1 / P2, Left / Right; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
 | Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |

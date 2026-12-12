@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 <!-- Copyright (c) 2026 Open25-DM32 Authors -->
 # Baofeng DM-32UV hardware
 
@@ -540,6 +542,13 @@ pressed), drive it high again; restore IO_DIPLEX2. Rows idle high.
 
 The left and right sides of the 4-way key are printed P1 and P2 (checked on a radio: P1 is scan bit 14, P2 bit 15).
 They are `board.home_keys` (programmable on Home, arrows in the menus; [ui.md](ui.md#31-key-assignment)).
+
+The fork enables `board.dual_back_select`: on unlocked dual-watch Home, the red Back/Home key selects the other pane
+on a short press. Holding it switches only the selected pane between its channel and its own VFO; holding it again
+restores that pane's previous channel. The watch stays on. Frequency entry and menus retain their normal Back/Home
+actions, as does Home with dual watch off. Stop the watch with Quick settings, the Dual watch key, or its actions
+menu. The shared behavior is specified in [ui.md](ui.md).
+P1/P2 retain Previous/Next zone on the selected pane, including when SK2 has been assigned another function.
 
 ### 6.2 Side keys and PTT
 

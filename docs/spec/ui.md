@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 
 # The user interface
 
@@ -456,6 +458,12 @@ key's long press, COPY_VFO, copies the channel to the VFO (`dmr-voice.md` 2.2). 
 gives its long press to COPY_VFO, and `keyassignTest` checks every board's key map for it. That key is a key map entry
 with fixed meanings (not one of the `board.side_keys`), so Settings > Keys doesn't change it.
 
+With `board.dual_back_select`, unlocked dual-watch Home maps a short Back to A/B and a held Back to VFO_TOGGLE.
+Neither gesture stops the watch. Each pane retains its own VFO and previous channel. The footer shows
+"# options  Back A/B". Frequency entry keeps Back as delete and held Back as cancel; menus keep their normal Back
+and Home behavior. With the watch off, Back retains the normal Home behavior.
+The Home arrows retain their zone functions even when the dedicated A/B key has been reassigned.
+
 EMERGENCY is hold-to-activate (principles P2): a key whose long action is EMERGENCY needs `INPUT_HOLD_MS` (1.5 s)
 whatever the long press time (`input_long_threshold`, core/input). Which key carries it is the board's key map
 (`board.keymap`): for example a side key's long action in builds with `CONFIG_DMR_EMERGENCY` (else long USER_3 as above), or a dedicated SOS key; the short press stays USER_3. A hold toggles:
@@ -554,8 +562,9 @@ is Emergency (a home key's long action is its home key action, so its hold would
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
 With dual watch on, Home's arrows stay the zone keys and move the selected channel to another zone when the key map
-has an A/B key (`ACT_AB`), which switches A and B; without one they pick A or B. A home key left at Default does the
-same as its arrow.
+has an A/B key (`ACT_AB`) or `board.dual_back_select` supplies pane selection on Back; without either they pick A or B.
+A home key left at Default does the same as its arrow. Explicit Previous/Next zone assignments always change the
+selected pane's zone.
 
 Both places edit the same slots, so there is one copy:
 

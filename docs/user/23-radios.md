@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 
 # Radio Reference
 
@@ -451,9 +453,9 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 | Key | Role |
 |---|---|
 | Green Menu / OK key | **OK** |
-| Red Back key | **Back** |
+| Red Back key | **Back**. On Dual Watch Home, press to select A/B; hold to switch the selected pane between Channel and VFO. Frequency entry keeps Back as delete |
 | Up, Down | **Up**, **Down** |
-| P1, P2 (left and right on the 4-way key) | On Home, press or hold: **Previous zone**, **Next zone**, or what Settings > Keys sets for them. Left and right in the menus |
+| P1, P2 (left and right on the 4-way key) | On Home, press or hold: **Previous zone**, **Next zone**, or what Settings > Keys sets for them. In Dual Watch, zone changes apply to the selected pane. Left and right in the menus |
 | SK1 (the side key below **PTT**) | **Monitor**. Held with **PTT** at power-on, it starts the bootloader |
 | SK2 | **A/B** |
 | **PTT** | **PTT** |

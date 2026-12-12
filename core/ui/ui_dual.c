@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // Dual watch (docs/ux/dual-watch.md): two channels on Home, A and B, each a channel of any zone or the VFO. One of
 // them is selected: PTT transmits on it and the watch goes on after, and Home's keys (Up / Down, the knob, digits,
 // quick settings) act on it as they act on the one channel of the single Home. The A/B key, Left / Right or # 1
 // select the other. The panes come from the codeplug, not the radio view: the view follows the receiver, which
 // alternates between the two on a radio with one
 #include "config.h"
+#include "board.h"
 #if CONFIG_DUAL_WATCH
 #include <string.h>
 #include "ui_nav.h"
@@ -740,8 +742,8 @@ bool ui_dual_home_key(const input_event_t *ev)
 		return true;
 	case ACT_NAV_LEFT:
 	case ACT_NAV_RIGHT:
-		// A board with an A/B key switches there, so its arrows stay the zone keys, as on the single Home (#1434)
-		if (!press || ui_svc_ab_key())
+		// Back can select panes even when the dedicated A/B key has been reassigned.
+		if (!press || board.dual_back_select || ui_svc_ab_key())
 			return false;
 		ui_dual_select(ev->action == ACT_NAV_RIGHT ? 1 : 0);
 		return true;

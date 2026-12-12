@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The UI host simulator's command line (docs/spec/ui.md 7):
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
 //         [--script "ok 4 down ok expect:zone=1"]
-//   uiSim --gallery DIR      every screen at every display class: DIR/<geom>/<screen>.png, plus the contact sheets
+//   uiSim --gallery DIR [--geom G] [--dual-back-select]
+//                            every screen at the selected display class, or all classes, plus contact sheets
 //                            in DIR/sheets. A color page is drawn again in each highlight color UI_GALLERY_COLORS
 //                            names (space separated, sim_color_find: "red yellow light_blue"), as
 //                            <screen>__<color>.png right after it, on color displays only (none when it is unset).
@@ -655,7 +657,7 @@ static int render_geom(const sim_geom_t *g, const char *dir, bool shots, const c
 	return fails;
 }
 
-static int run_gallery(const char *dir)
+static int run_gallery(const char *dir, const sim_geom_t *only)
 {
 	char sheets[512];
 	int fails = 0;
@@ -664,10 +666,13 @@ static int run_gallery(const char *dir)
 	mkdir(dir, 0755);
 	snprintf(sheets, sizeof sheets, "%s/sheets", dir);
 	mkdir(sheets, 0755);
-	for (int g = 0; g < sim_geom_count; g++)
-		fails += render_geom(&sim_geoms[g], dir, true, sheets);
+	if (only != NULL)
+		fails += render_geom(only, dir, true, sheets);
+	else
+		for (int g = 0; g < sim_geom_count; g++)
+			fails += render_geom(&sim_geoms[g], dir, true, sheets);
 	printf("# gallery: %zu screens x %d display classes (color pages also in %d colors and %d themes) in %s, contact "
-	       "sheets in %s\n", sizeof gallery / sizeof gallery[0], sim_geom_count, gal_ncolors, SIM_THEME_COUNT - 1, dir,
+	       "sheets in %s\n", sizeof gallery / sizeof gallery[0], only != NULL ? 1 : sim_geom_count, gal_ncolors, SIM_THEME_COUNT - 1, dir,
 	       sheets);
 	return fails != 0;
 }
@@ -699,12 +704,21 @@ int main(int argc, char **argv)
 	const sim_geom_t *g = &sim_geoms[0];
 	sim_map_t map = SIM_MAP_K;
 	const char *script = "", *out = NULL;
+	const char *gallery_dir = NULL;
+	bool only_geom = false;
 	int scale = 2;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
 		const char *v = i + 1 < argc ? argv[i + 1] : NULL;
-		if (strcmp(a, "--gallery") == 0 && v != NULL)
-			return run_gallery(v);
+		if (strcmp(a, "--gallery") == 0 && v != NULL) {
+			gallery_dir = v;
+			i++;
+			continue;
+		}
+		if (strcmp(a, "--dual-back-select") == 0) {
+			sim_dual_back_select(true);
+			continue;
+		}
 		if (strcmp(a, "--sheets") == 0 && v != NULL)
 			return run_sheets(v, i + 2 < argc ? argv[i + 2] : NULL);
 		if (strcmp(a, "--ellipsis") == 0)
@@ -712,6 +726,7 @@ int main(int argc, char **argv)
 		if (strcmp(a, "--layout") == 0)
 			return run_layout(v);
 		if (strcmp(a, "--geom") == 0 && v != NULL) {
+			only_geom = true;
 			g = sim_geom_find(v);
 			if (g == NULL) {
 				fprintf(stderr, "unknown geometry %s\n", v);
@@ -738,10 +753,12 @@ int main(int argc, char **argv)
 			i++;
 		} else {
 			fprintf(stderr, "usage: uiSim [--geom G] [--map K|M|V|F] [--script S] [--out F.png] [--scale N] | "
-				"--gallery DIR | --sheets DIR [GEOM]\n");
+				"--gallery DIR [--geom G] [--dual-back-select] | --sheets DIR [GEOM]\n");
 			return 2;
 		}
 	}
+	if (gallery_dir != NULL)
+		return run_gallery(gallery_dir, only_geom ? g : NULL);
 	char err[256];
 	sim_reset(g, map);
 	bool ok = sim_run(script, err, sizeof err);
