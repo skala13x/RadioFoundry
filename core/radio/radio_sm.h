@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
 #ifndef RADIO_SM_H
@@ -351,6 +352,9 @@ typedef struct {
 	uint8_t close_count;		// polls in a row above the close threshold
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
 	int16_t rssi_published;
+#if CONFIG_DUAL_WATCH
+	uint32_t rssi_tuned_ms;		// last receiver tune: RSSI settles independently of the scan's phase
+#endif
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
 	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
 #if CONFIG_DMR

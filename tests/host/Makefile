@@ -899,6 +899,7 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiDualBackTest
+TESTS   += uiDualSignalTest
 TESTS   += uiFlowTestSatellite
 TESTS   += uiFlowTestNoSpectrum
 
@@ -907,6 +908,14 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 
 uiDualBackTest: uiDualBackTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -o $@ uiDualBackTest.c $(UIAPP) -lz
+
+uiDualSignalTest: uiDualSignalTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -o $@ uiDualSignalTest.c $(UIAPP) -lz
+
+run: run-ui-dual-signal
+run-ui-dual-signal: uiDualSignalTest
+	./uiDualSignalTest
+.PHONY: run-ui-dual-signal
 
 run: run-ui-dual-back
 run-ui-dual-back: uiDualBackTest

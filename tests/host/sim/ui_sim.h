@@ -93,6 +93,7 @@ typedef struct {
 	bool tx_private;
 	uint32_t codeplug_writes;	// save to channel, make default
 	uint32_t radio_checks, call_alerts, messages_sent;
+	uint32_t dual_requests;	// UI requests that configure or stop the dual-watch receiver
 	char last_text[48];
 	char last_aprs_to[11];	// destination callsign of the last APRS message
 	uint8_t last_aprs_flags;

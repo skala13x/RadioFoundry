@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 Sandro Kalatozishvili -->
 
 # Everyday radio features
 
@@ -122,6 +124,11 @@ channel (zone index and position, any zone) or a VFO with its own settings. `ref
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
 receiver is on.
+
+`dual_rssi_valid` in the view marks a receive RSSI taken after `SCAN_SETTLE_MS` on the tuned channel. Every retune
+clears it, including a hop at the end of a status poll: that poll's RSSI belongs to the channel just left. During
+dual watch the DMR display peak hold also starts fresh on each retune and excludes samples from the settle. These
+are display measurements; the scan and squelch continue using the raw status reading and their existing timing.
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
@@ -1031,6 +1038,11 @@ Host-tested (`radioFeaturesTest`): scan engine and glue (zone, skip flags, nuisa
 priority, dual watch with its wait and looks and the debug link's requests during it, VFO band scan, mixed FM / DMR, a DMR call already in progress with a direct mode carrier and a
 late entry at every superframe phase, PTT and retune behavior), battery levels and power off, beep
 patterns and mixing, vibration patterns and their timing through the radio core, TOT warning, BCL, inhibit, roger beep, burst, DTMF timing and refusals (`inputTest` for the key routing), VOX, battery save, DMR permit / call-end beeps.
+
+`radioFeaturesTest --dual-watch` runs only the dual watch cases, including stale RSSI during retune, a hop after
+reading status, and DMR peaks kept apart between channels. `uiDualSignalTest` checks the selected signal icon on
+every intermediate UI tick as well as at the end of each hop, with different strengths on A and B.
+
 On the radio (`docs/testing/on-air-coverage.md`, HIL 2026-10-10): zone scan stopping for DMR calls, VFO scan, dual
 watch, the battery saver, the 1750 Hz burst and the roger beep on air; TX inhibit and the TOT warning on the radio's
 state; VOX only in silence (the `mic_level` hook is unverified); whether PCM beeps play in FM mode is still open

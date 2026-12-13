@@ -496,7 +496,18 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		uint8_t bars = rssi_bars(v->rssi_dbm);
+#if CONFIG_DUAL_WATCH
+		if (s->dual.on
+#if CONFIG_SPECTRUM
+		    && !v->spectrum.active
+#endif
+		   ) {
+			int16_t dbm = s->dual.signal_dbm[s->dual.sel];
+			bars = dbm < 0 ? rssi_bars(dbm) : 0;
+		}
+#endif
+		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, bars, sfg, filled ? ui_col.idle : ui_col.line);
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);

@@ -201,6 +201,7 @@ static void pane_fill(uint8_t i)
 {
 	ui_dual_pane_t *p = &dual()->pane[i];
 	const snap_t *s = &snap[i];
+	uint32_t old_hz = p->rx_hz;
 	// Calls and signal stay: only what the pane is changes
 	bool rx = p->rx, heard = p->heard;
 	int16_t rssi = p->rssi_dbm;
@@ -231,6 +232,8 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+	if (p->rx_hz != old_hz)
+		dual()->signal_dbm[i] = 0;
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
@@ -460,6 +463,7 @@ static void watch_on(ui_dual_t *d)
 	d->calls = 0;
 	memset(snap, 0, sizeof snap);
 	memset(&d->pane, 0, sizeof d->pane);
+	memset(d->signal_dbm, 0, sizeof d->signal_dbm);
 	pane_fill(0);
 	pane_fill(1);
 	cp_serial = codeplug_serial();
@@ -633,6 +637,7 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 #endif
 	}
 	snap[pane].valid = false;
+	d->signal_dbm[pane] = 0;
 	if (d->last == pane)
 		d->last = UI_DUAL_NONE;	// the last call was on the old channel
 	d->ended[pane] = false;
@@ -1166,6 +1171,17 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			x->group = v->dmr.call.group;
 			strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
 #endif
+		}
+	}
+	// The view can already name the new channel while its RSSI still belongs to the previous one.
+	if (v->state != RS_TX) {
+		uint8_t at = tuned_pane(v);
+		for (uint8_t i = 0; i < 2; i++) {
+			int16_t dbm = own ? r[i].rssi_dbm : i == at && v->dual_rssi_valid ? v->rssi_dbm : 0;
+			if (dbm < 0 && d->signal_dbm[i] != dbm) {
+				d->signal_dbm[i] = dbm;
+				dirty |= i == d->sel;
+			}
 		}
 	}
 	uint8_t sel0 = d->sel, back0 = d->back_to;

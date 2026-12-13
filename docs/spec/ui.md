@@ -485,6 +485,15 @@ A"). The pill shows RX while data or CSBK bursts arrive on our slot and color co
 (`DMR_CALL_FADE_MS`) after the last one, even with no call running (`dmr_call.c` `data_receiving`). The green LED
 stays for a call being played.
 
+In dual watch, the status strip's signal bars show the selected pane's last available receive RSSI. The UI keeps
+one reading per pane while the receiver visits the other channel; a visit alone never clears the reading. On one
+receiver, only samples marked `radio_view_t.dual_rssi_valid` are accepted: a newly published channel can still
+carry the previous channel's RSSI until the receiver settles. Zero
+means unavailable and does not replace a stored reading; before the first sample the bars are empty. Replacing a
+pane's channel or changing its receive frequency clears its stored reading. Transmit readings are ignored.
+Spectrum uses its own live RSSI while borrowing the receiver. This display state does not change tuning, scan
+timing, call reception or the selected transmit channel.
+
 The status strip's GPS icon, left of the signal bars: a satellite dish, rim up and to the right, as tall as the bars.
 Hollow while Settings > Location > GPS is off; solid while it is on without a fix (silent included); with a fix (one
 under a minute old, position.md) its feed arm and two waves join it. The shape, not a color, tells them apart. None

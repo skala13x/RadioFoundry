@@ -108,6 +108,11 @@ whole wait, and with a conversation on one channel it was seldom checked at all.
 
 The status strip shows **DUAL** (amber) and the selected channel's mode (the radio's own mode alternates). The mode is the one the pane's channel is received in: AM for an FM channel or VFO in the air band on a radio that receives AM there ([airband-and-broadcast.md](../spec/airband-and-broadcast.md) 3), on the pane, in the strip and in the picker. It says RX while a call comes in on either pane. Every color comes with a word (P5).
 
+The signal bars beside the battery show only the selected channel's last available receive reading. They keep that
+reading while the receiver visits the other channel, and switch to the other channel's stored reading when A/B
+changes. Until a channel has a reading, its bars are empty. Calls on either channel still appear in their panes
+and set the RX pill; selecting which signal to show does not change which calls can be heard.
+
 **Large text** (Settings › Display): one line per channel, "A COUNTY DMR" / "B Metro DMR", as large as fits, the
 selected one marked with an arrow at its left, green while a call comes in on it. The line receiving a call has its letter in a filled box.
 

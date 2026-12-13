@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The radio core's everyday features (docs/spec/radio-features.md): the scan, beep and battery modules on their own,
 // then scan, TX time-out warning, busy channel lockout, roger beep, 1750 Hz burst, VOX, battery monitor, receiver
 // battery saving and the DMR beeps through radio_sm.c, against a fake board whose receiver hears signals per frequency
@@ -44,6 +45,7 @@ static uint32_t now;
 static struct {
 	uint32_t rx_hz;
 	int16_t floor_dbm;	// the strength reading with no signal (0 = -125)
+	int16_t settling_dbm;	// optional stale reading until the receiver's retune settle has passed
 	uint32_t rx_ms;		// when rx() last tuned
 	subtone_t rx_tone;
 	int rx_calls;
@@ -142,6 +144,8 @@ static void r_status(radio_status_t *st)
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
 		}
 	}
+	if (hw.settling_dbm != 0 && now - hw.rx_ms < SCAN_SETTLE_MS)
+		st->rssi_dbm = hw.settling_dbm;
 }
 static void r_audio(bool on) { hw.audio = on; }
 static bool r_tx_tone(uint16_t hz)
@@ -2341,6 +2345,64 @@ static bool wait_on(radio_dual_ref_t r, uint32_t ms)
 		run(25);
 	}
 	return on_ref(r);
+}
+
+static void test_dual_signal(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (unsigned digital = 0; digital < 2; digital++) {
+		start();
+		if (digital)
+			chans[1].mode = chans[5].mode = RADIO_MODE_DMR;
+		req(RREQ_ZONE_POS, 0);
+		// Noise stays quiet so the watch keeps hopping; strengths differ without a call holding either channel.
+		signal_on(0, chans[1].rx_hz, 120, no_tone);
+		signal_on(1, chans[5].rx_hz, 120, no_tone);
+		hw.sig[0].dbm = digital ? -109 : -75;
+		hw.sig[1].dbm = -125;
+		hw.settling_dbm = -40;
+		dual(a, b, 0);
+		unsigned samples[2] = { 0, 0 }, hops = 0;
+		uint8_t last = sm.dual_at;
+		for (unsigned i = 0; i < 120; i++) {
+			run(25);
+			CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == 0 && (on_ref(a) || on_ref(b)));
+			hops += last != sm.dual_at;
+			last = sm.dual_at;
+			if (now - hw.rx_ms < SCAN_SETTLE_MS) {
+				CHECK(!sm.view.dual_rssi_valid);
+			} else {
+				CHECK(sm.view.dual_rssi_valid);
+				CHECK(sm.view.rssi_dbm == hw.sig[sm.dual_at].dbm);
+				samples[sm.dual_at]++;
+			}
+		}
+		CHECK(hops > 8 && samples[0] > 8 && samples[1] > 8);
+		if (!digital) {
+			CHECK(wait_on(b, 500));
+			req(RREQ_PTT, 1);
+			run(25);
+			CHECK(sm.view.state == RS_TX && on_ref(a) && !sm.view.dual_rssi_valid);
+			req(RREQ_PTT, 0);
+			run(100);
+			CHECK(sm.view.dual_rssi_valid && sm.view.rssi_dbm == hw.sig[0].dbm);
+
+			// A reference-trim retune does not restart the scan's clock. Its RSSI still needs a fresh settle.
+			req(RREQ_MONITOR, 1);
+			run(100);
+			int rx = hw.rx_calls;
+			uint32_t steps = sm.scan.steps;
+			req(RREQ_RETUNE, 0);
+			for (unsigned t = 0; t < 1000 && hw.rx_calls == rx; t += 5)
+				run(5);
+			CHECK(hw.rx_calls > rx && !sm.view.dual_rssi_valid);
+			run(2 * SCAN_SETTLE_MS + RADIO_POLL_MS);
+			CHECK(sm.view.dual_rssi_valid && sm.view.rssi_dbm == hw.sig[0].dbm);
+			CHECK(sm.scan.steps == steps && sm.view.scan == SCAN_DUAL);
+			req(RREQ_MONITOR, 0);
+		}
+		dual_stop();
+	}
 }
 
 static void test_dual_watch(void)
@@ -5622,8 +5684,30 @@ static void test_host_audio(void)
 	run(500);
 }
 
-int main(void)
+static void test_dual_features(void)
 {
+	test_dual_watch();
+#if CONFIG_DUAL_WATCH
+	test_dual_signal();
+	test_dual_wait();
+	test_dual_requests();
+	test_dual_rx2();
+	test_dual_rx2_sense();
+	test_dual_rx2_talk();
+#endif
+}
+
+int main(int argc, char **argv)
+{
+	if (argc != 1) {
+		if (argc != 2 || strcmp(argv[1], "--dual-watch") != 0) {
+			fprintf(stderr, "usage: %s [--dual-watch]\n", argv[0]);
+			return 2;
+		}
+		test_dual_features();
+		printf("# radioFeaturesTest (dual watch): %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+		return failures != 0;
+	}
 	test_scan_engine();
 	test_battery_module();
 	test_beep_module();
@@ -5645,14 +5729,7 @@ int main(void)
 	test_scan_dmr_kept_timing();
 	test_scan_dmr_noise_deaf();
 	test_scan_dmr_high_floor();
-	test_dual_watch();
-#if CONFIG_DUAL_WATCH
-	test_dual_wait();
-	test_dual_requests();
-	test_dual_rx2();
-	test_dual_rx2_sense();
-	test_dual_rx2_talk();
-#endif
+	test_dual_features();
 	test_tot_and_beeps();
 	test_beep_follows_volume();
 	test_beep_volume_cap();

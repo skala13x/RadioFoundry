@@ -490,6 +490,10 @@ The volume control works on the audio amplifier directly. RadioFoundry doesn't r
 
 A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (anti-aliased) bold text one size larger than on other 240 x 320 radios.
 
+In Dual watch, the signal bars beside the battery show the selected channel: A when A is selected, B when B is
+selected. The bars hold that channel's last reading while the receiver checks the other channel. Both channels
+remain watched.
+
 ### What the DM-32UV lacks
 
 - On the newer RF section (the diagnostics line ends in `rf B`), no air band AM receive yet: an AM channel plays as FM.

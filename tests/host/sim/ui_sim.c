@@ -20,6 +20,7 @@
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
 //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
+//   rssi:<dBm>[,ready]  the current receiver's signal reading; ready=0 during retune, 0 dBm is unavailable
 //   spectrumrx:<bin>,<dBm>  a quiet sweep with one carrier, followed by its tuned confirmation
 //   spectrumrxend       quiet readings through the carrier-release delay
 //   hop:a|b             the same just before the next key, with no UI pass between: the key reads the view as the
@@ -1333,6 +1334,7 @@ static uint32_t reply_until;
 static uint32_t ptt_up_at;
 static bool rx_on;
 static uint32_t check_due, check_id;
+static void signal_sample(int16_t dbm, bool ready);
 
 const radio_view_t *sim_view(void) { return &view; }
 void radio_get_view(radio_view_t *v) { *v = view; }
@@ -1857,7 +1859,7 @@ void radio_req_ptt(bool down) { ptt(down); }
 static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
 {
 	view.state = RS_RX;
-	view.rssi_dbm = -71;
+	signal_sample(-71, true);
 	view.dmr.state = RDMR_RX;
 	view.dmr.rssi_dbm = -71;
 	memset(&view.dmr.call, 0, sizeof view.dmr.call);
@@ -2245,6 +2247,22 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 // keys act on it); `tune:a` / `tune:b` move it to a channel, as the alternating receiver does when a call holds it
 // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
 static uint8_t sim_at = 0xFF;		// the pane the receiver is on
+static int16_t sim_signal_dbm[2];
+static uint32_t sim_signal_after;
+static bool sim_signal_pending;	// an explicit rssi:<dBm>,0 keeps the sample unavailable
+
+static void signal_sample(int16_t dbm, bool ready)
+{
+	view.rssi_dbm = dbm;
+	view.dual_rssi_valid = ready;
+	sim_signal_pending = !ready;
+	if (ready && sim_at < 2 && view.scan == 3 && view.state != RS_TX
+#if CONFIG_SPECTRUM
+	    && !view.spectrum.active
+#endif
+	   )
+		sim_signal_dbm[sim_at] = dbm;
+}
 static int8_t hop_next = -1;		// hop:a|b: the pane the receiver moves to just before the next key (-1: none)
 static void sim_tune(int pane);
 static radio_view_t sim_keep[2];
@@ -2265,6 +2283,8 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel)
 }
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 {
+	sim_rec.dual_requests++;
+	bool running = view.scan == 3;
 	if (ref == NULL) {
 		if (view.scan == 3)
 			sim_tune(sim_sel);	// the radio stops on the selected channel
@@ -2279,8 +2299,10 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= z.count)
 				return false;
 		}
-		if (!sim_same(&sim_dual[i], &ref[i]))
+		if (!sim_same(&sim_dual[i], &ref[i])) {
 			sim_keep_ok[i] = false;
+			sim_signal_dbm[i] = -95;
+		}
 	}
 	sim_dual[0] = ref[0];
 	sim_dual[1] = ref[1];
@@ -2295,6 +2317,8 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		sim_at = (uint8_t)!sel;
 	else
 		sim_tune(sel);
+	if (!running)
+		sim_signal_dbm[sim_at] = view.rssi_dbm;
 	view.scan = 3;	// SCAN_DUAL
 	changed();
 	return true;
@@ -2307,6 +2331,9 @@ static void to_selected(void)
 }
 static void sim_tune(int pane)
 {
+	view.dual_rssi_valid = false;
+	sim_signal_after = now_ms + TICK_MS;
+	sim_signal_pending = false;
 	const ui_dual_ref_t *r = &sim_dual[pane];
 	if (sim_at < 2 && view.scan == 3) {
 		sim_keep[sim_at] = view;
@@ -2787,6 +2814,17 @@ static void step(void)
 	}
 	view.hotspot = hotspot_on;
 	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
+	if (view.scan == 3 && sim_at < 2 && view.state != RS_TX && !sim_signal_pending && now_ms >= sim_signal_after
+#if CONFIG_SPECTRUM
+	    && !view.spectrum.active
+#endif
+	   ) {
+		if (!view.dual_rssi_valid || view.rssi_dbm != sim_signal_dbm[sim_at]) {
+			view.rssi_dbm = sim_signal_dbm[sim_at];
+			view.dual_rssi_valid = true;
+			changed();
+		}
+	}
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
 	if (tick_hook != NULL)
@@ -2904,6 +2942,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.vfo_step_hz = 12500;
 	view.tot_s = 180;
 	view.rssi_dbm = -95;
+	view.dual_rssi_valid = true;
+	sim_signal_dbm[0] = sim_signal_dbm[1] = -95;
+	sim_signal_after = 0;
+	sim_signal_pending = false;
 	view.source = CODEPLUG_OPENFW;
 	view.dmr.own_id = 9996543;
 	view.zone_index = 0;
@@ -3698,6 +3740,17 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #endif
+	if (strcmp(t, "rssi") == 0 && arg != NULL) {
+		int dbm, ready = 1;
+		if (sscanf(arg, "%d,%d", &dbm, &ready) < 1 || dbm < -160 || dbm > 0 || ready < 0 || ready > 1) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		signal_sample((int16_t)dbm, ready != 0);
+		changed();
+		advance(200);
+		return true;
+	}
 	if (strcmp(t, "tune") == 0 && arg != NULL && (arg[0] == 'a' || arg[0] == 'b')) {	// dual watch: the receiver
 		sim_tune(arg[0] == 'b');							// on A or B
 		advance(100);
@@ -3791,7 +3844,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
 		view.state = RS_RX;
-		view.rssi_dbm = -84;
+		signal_sample(-84, true);
 		changed();
 		advance(300);
 		return true;
@@ -3811,7 +3864,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.src = src;
 		view.p25.dst = dst;
 		view.state = RS_RX;
-		view.rssi_dbm = -84;
+		signal_sample(-84, true);
 		changed();
 		advance(300);
 		return true;
@@ -3853,7 +3906,7 @@ static bool run_token(char *t, char *err, size_t len)
 #endif
 	if (strcmp(t, "fmrx") == 0) {		// an FM signal opens the squelch; fmrxend closes it
 		view.state = RS_RX;
-		view.rssi_dbm = -84;
+		signal_sample(-84, true);
 		changed();
 		advance(300);
 		return true;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 Sandro Kalatozishvili
 // The radio core's state machine: channel / zone / VFO selection, software squelch, PTT checks and the TX timer,
 // and the everyday features around them (docs/spec/radio-features.md): scan, busy channel lockout, roger beep and
 // 1750 Hz burst, VOX, beeps, the battery monitor and receiver battery saving.
@@ -1051,6 +1052,14 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_DUAL_WATCH
+	sm->view.dual_rssi_valid = false;
+	sm->rssi_tuned_ms = now_ms;
+#if CONFIG_DMR
+	if (sm->scan.kind == SCAN_DUAL)
+		sm->rssi_ring_n = sm->rssi_ring_pos = 0;	// no peak from the channel the receiver just left
+#endif
+#endif
 	#if CONFIG_SATELLITE_TLE
 	if ((sm->satellite_session || (sm->satellite_pending && sm->satellite_restore_config_pending)) &&
 	    !satellite_same_channel(sm)) {
@@ -10552,6 +10561,10 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 		sm->rssi_ring_n = 0;
 		return rssi_dbm;
 	}
+#if CONFIG_DUAL_WATCH
+	if (dual_running(sm) && !sm->view.dual_rssi_valid)
+		return rssi_dbm;	// readings during the settle must not seed this channel's peak hold
+#endif
 	sm->rssi_ring[sm->rssi_ring_pos] = rssi_dbm;
 	sm->rssi_ring_pos = (uint8_t)((sm->rssi_ring_pos + 1u) % RADIO_RSSI_HOLD_POLLS);
 	if (sm->rssi_ring_n < RADIO_RSSI_HOLD_POLLS) {
@@ -10672,6 +10685,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AM_RX
 	if (sm->view.am && own_rx) {
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)
+	}
+#endif
+#if CONFIG_DUAL_WATCH
+	bool signal_ready = dual_running(sm) && own_rx && !sm->hotspot && !sm->ptt && sm->view.state != RS_TX &&
+			    now_ms - sm->rssi_tuned_ms >= SCAN_SETTLE_MS;
+	if (sm->view.dual_rssi_valid != signal_ready) {
+		sm->view.dual_rssi_valid = signal_ready;
+		changed(sm);
 	}
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
