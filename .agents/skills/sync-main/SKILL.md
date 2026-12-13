@@ -9,7 +9,8 @@ description: Update RadioFoundry's fork main from upstream main and the Spectrum
 
 # Sync fork main
 
-Keep this fork's `main` as upstream main plus Spectrum and the owner's custom changes. The owner uses only DM-32.
+Keep custom work and synchronization on this fork's `main`, combining upstream main, Spectrum and the owner's
+custom changes. The owner uses only DM-32.
 
 ## Branches
 
@@ -18,8 +19,7 @@ Keep this fork's `main` as upstream main plus Spectrum and the owner's custom ch
 - `origin/main`: the owner's custom integration branch. Do not submit it as an upstream PR.
 
 Our main already includes Spectrum and the merged AES/Dual Watch fix. Preserve their ancestry and custom changes
-through normal merges. Do not reconstruct the branch, replay old patches, rebase, reset or force-push. The `personal`
-branch is no longer a sync source.
+through normal merges. Do not reconstruct the branch, replay old patches, rebase, reset or force-push.
 
 ## Routine update
 

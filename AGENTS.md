@@ -157,9 +157,10 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 
 ## Fork main workflow
 
-On this fork's `main`, use [sync-main](.agents/skills/sync-main/SKILL.md) when asked to catch up with main or upstream.
+Work directly on this fork's `main` for custom changes and synchronization. Use
+[sync-main](.agents/skills/sync-main/SKILL.md) when asked to catch up with main or upstream.
 Our `main` combines `upstream/main`, the Spectrum PR branch and the owner's custom changes. Spectrum's upstream PR
-stays on its own feature branch. The `personal` branch is no longer a sync source.
+stays on its own feature branch.
 
 The owner uses only DM-32 (`BOARD=dm32`). Routine synchronization is fetch, merge and push, without full CI, all-board
 builds or the complete host suite. If validation is needed, use only the DM-32 build and targeted tests relevant to it.
