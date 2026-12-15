@@ -96,7 +96,8 @@ point-count changes clear it.
 
 ## UI
 
-Spectrum analyzer is the tenth Tools entry, with the ordinary dim `0` shortcut. The temporary received-zone entry
+Spectrum analyzer keeps the ordinary dim `0` shortcut in Tools. With YSF, Rooms appears just before it and
+opens by selecting its row; without Spectrum, Rooms uses `0` while no received-zone offer waits. The temporary received-zone entry
 follows it, using Context (`#`) even after its banner is hidden. Without Spectrum it retains `0`.
 
 The main screen keeps center at the left and the read-only tuner in a dim color at the right, followed by an information row,

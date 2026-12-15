@@ -5,23 +5,24 @@
 # the codec sectors 10 and 11 are never linked into (boards/mduv380/memory.ld, docs/spec/codec-placement.md).
 # 160x128 display, every row visible. The fault trace, the large font and LTO follow the platform
 # (platform/stm32f4/config.mk)
-# Safe area: the TYT housing's edge crowds the top row and the two left columns; unconfirmed on this radio
-# (hardware-mduv380.md 4)
-CONFIG_DISPLAY_INSET ?= 0
-CONFIG_DISPLAY_INSET_TOP ?= 1
-CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
+# off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
+# the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room
+# elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
+CONFIG_SNMP ?= n
+CONFIG_NET_RIGCTL ?= n
+CONFIG_HOTSPOT_SPLIT ?= n
 # Include third-party code in maximal LTO so Spectrum and the enabled options fit the app region.
 MAXIMAL_VARS := LTO=1 LTO_3P=1 CONFIG_P25_PHASE2=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
-# (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
-# default, so that the maximal build keeps satellite tracking and still fits the app region. Spectrum leaves
-# too little room for Italian alongside every feature too; its ci extra covers it without satellite tracking.
-# Chinese stays out (its glyph table does not fit beside the rest); its own extra covers it. Phase 2 stays on in
-# the default build, but does not fit beside Spectrum and every maximal option in the 720 KB app region.
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH P25_PHASE2
+# (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
+# and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
+# builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
+# split duplex, off by default (above), stay out as well. Spectrum also needs Phase 2 left out of the maximal image
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT P25_PHASE2
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
@@ -41,4 +42,4 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and 
 # a wide language is in use (core/ui/ui_screens.c, docs/spec/ui.md 2.5), so a 16 px CJK glyph fits; Home then has no
 # zone line and a list shows 5 rows instead of 7. Off by default like on every radio. Its glyph table (about 27 KB,
 # docs/feature-matrix.md) is far smaller than the old GB2312 one. The `chinese` CI extra leaves Spanish and satellite
-# tracking off so it fits alongside Spectrum and P25 Phase 2.
+# tracking, NXDN and SNMP off so it fits alongside Spectrum, YSF and P25 Phase 2.
