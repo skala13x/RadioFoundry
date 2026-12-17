@@ -230,7 +230,9 @@ frequency. Reverse direction to move it back inside the window; scrolling stops 
 
 On the graph, `#` runs **SQL up** and `*` runs **SQL down** by default. Change either assignment in
 Spectrum Settings with `# key` and `* key`. **OK** cycles **Bandwidth / Auto peak / Filter / Center tuner / SQL up / SQL down**;
-both keys may use the same action. Choosing an assignment does not change that parameter until you press the key
+all available keys may use the same action. On radios with analyzer side-key assignments, the first two side keys
+also appear in this menu. Their defaults are **SQL up** and **SQL down**; `*` defaults to **Center tuner** and `#` to
+**Bandwidth**. See the [radio reference](23-radios.md) for the keys available on each radio. Choosing an assignment does not change that parameter until you press the key
 on the graph. A toast shows the result. Assignments and parameter values are remembered. While typing a number,
 # remains the separator and * does not run its assigned action.
 
@@ -238,7 +240,9 @@ on the graph. A toast shows the result. Assignments and parameter values are rem
 (-60 to -65 dBm). The threshold stops at -160 and 0 dBm. A bottom message shows the new value, for example
 `Squelch updated: -65 dBm`. The changed threshold and key assignments are remembered.
 
-These defaults apply to fresh settings. Later openings and power cycles restore your saved choices.
+These defaults apply to fresh settings. When side-key assignments first become available, the previous standard
+`*` / `#` pair changes to the new defaults. Other saved assignments stay as you chose them. Later openings and
+power cycles restore your saved choices.
 
 Press **OK** outside frequency entry for **Spectrum Settings**. **Up / Down** choose a row:
 
@@ -253,11 +257,13 @@ Press **OK** outside frequency entry for **Spectrum Settings**. **Up / Down** ch
 | Center tuner | OK switches **On** (default) / **Off**. On keeps the tuner centered and moves the window with Left / Right or the knob. |
 | Show header | OK cycles **Peak** (default) / **Tuner** / **Off**. Tuner shows the arrow frequency and latest signal level, without peak hold; Off gives the row's height to the graph. |
 | Show squelch | OK switches **On** (default) / **Off**. Off hides the small threshold marker; compact screens use its left-hand space for the graph. |
-| * key | OK cycles the action for *. Default **SQL down**. |
-| # key | OK cycles the action for #. Default **SQL up**. |
+| First two side keys, when available | OK cycles the action for each key. Defaults **SQL up** and **SQL down**. |
+| * key | OK cycles the action for *. Default **SQL down**, or **Center tuner** with analyzer side keys. |
+| # key | OK cycles the action for #. Default **SQL up**, or **Bandwidth** with analyzer side keys. |
 
 Back in an editor deletes, then cancels. Back in the menu returns to the running graph. The menu leaves reception
-and scanning running. Back on the graph closes the analyzer; long Back returns Home from either screen.
+and scanning running. Analyzer side keys do nothing while settings or a numeric editor is open. After leaving the
+analyzer, the side keys return to their ordinary assignments. Back on the graph closes the analyzer; long Back returns Home from either screen.
 
 Without a keypad, OK opens a numeric editor at its current value. Use **Up / Down** or the encoder to change it,
 then **OK** to save or **Back** to cancel. Squelch steps by 1 dB, Sweeping by 0.01 kHz and Dwell time by 1 ms.

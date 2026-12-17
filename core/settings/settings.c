@@ -78,7 +78,8 @@ void settings_defaults(settings_t *s)
 	s->spectrum_squelch_dbm = INT16_MIN;
 	s->spectrum_dwell_ms = 10;
 	s->spectrum_center_tuner = 1;
-	s->spectrum_keys = spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN);
+	s->spectrum_keys = board.spectrum_side_keys ? 0 : spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN);
+	s->spectrum_side_keys = SPECTRUM_SIDE_KEYS_DEFAULT;
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a
@@ -210,6 +211,7 @@ settings_load_t settings_init(void)
 		valid_mask = 1u << sec0;
 	}
 	if (have0 && read_slot(sec0, sl0, r) == SLOT_VALID && rec_layout(r) == SETTINGS_LAYOUT) {
+		if (board.spectrum_side_keys) live.spectrum_side_keys = 0;
 		uint16_t n = (uint16_t)(r[10] | (r[11] << 8));
 		memcpy(&live, &r[HDR], n < page_len(0) ? n : page_len(0));
 		bool whole = n == page_len(0);
@@ -251,7 +253,14 @@ settings_load_t settings_init(void)
 	saved = live;
 	// The board's count goes into the next save: until then each start would read the record as of the old count
 	saved.power_levels = levels;
-	dirty = levels != live.power_levels;
+	// Older records have no side-key assignments. Move only the old standard pair to the board's new defaults.
+	if (board.spectrum_side_keys && (live.spectrum_side_keys & 0xc0u) != SPECTRUM_SIDE_KEYS_MARKER) {
+		if (live.spectrum_keys == spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN))
+			live.spectrum_keys = 0;
+		live.spectrum_side_keys = SPECTRUM_SIDE_KEYS_DEFAULT;
+		stats.load = SETTINGS_UPGRADED;
+	}
+	dirty = memcmp(&live, &saved, sizeof live) != 0;
 	return (settings_load_t)stats.load;
 }
 

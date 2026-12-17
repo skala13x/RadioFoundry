@@ -161,6 +161,63 @@ def test_spectrum_shortcut_assignments(radio):
 
 @pytest.mark.feature("spectrum")
 @pytest.mark.needs_switch("SPECTRUM")
+def test_spectrum_side_shortcut_assignments(radio):
+    radio.go_home()
+    before = radio.view(["channel"])
+    if before.get("ch.mode") not in ("fm", "dmr") or before.get("ch.sfr") != "0,0":
+        skip("state", "select a conventional RF channel without an SFR role")
+
+    def assign(row_from_end, key, action):
+        radio.press("ok")
+        for _ in range(row_from_end):
+            radio.press("up")
+        for _ in range(6):
+            if radio.view(["channel"])[key] == action:
+                break
+            radio.press("ok")
+        assert radio.view(["channel"])[key] == action
+        radio.press("back")
+
+    try:
+        for key in ("ok", "6", "0"):
+            radio.press(key)
+        active = radio.wait_for(lambda v: v.get("spectrum.active") == "1", sections=("channel",),
+                                what="spectrum receiver ownership")
+        if "spectrum.sk1_key" not in active:
+            skip("no_hw", "the board does not provide spectrum side-key assignments")
+        radio.press("ok")
+        _numeric(radio, 60)
+        radio.press("back")
+        assign(4, "spectrum.sk1_key", "sql_up")
+        assign(3, "spectrum.sk2_key", "sql_down")
+        radio.press("spectrum_sk1")
+        radio.wait_for(lambda v: v.get("spectrum.threshold_dbm") == "-55", sections=("channel",),
+                       what="first side key raising squelch")
+        radio.press("spectrum_sk2")
+        radio.wait_for(lambda v: v.get("spectrum.threshold_dbm") == "-60", sections=("channel",),
+                       what="second side key lowering squelch")
+        assign(4, "spectrum.sk1_key", "filter")
+        assign(3, "spectrum.sk2_key", "bandwidth")
+        assigned = radio.view(["channel"])
+        radio.press("spectrum_sk1")
+        expected_filter = "wide" if assigned["spectrum.filter"] == "narrow" else "narrow"
+        radio.wait_for(lambda v: v.get("spectrum.filter") == expected_filter, sections=("channel",),
+                       what="first side key running its assigned action")
+        radio.press("spectrum_sk2")
+        expected_bins = str({65: 97, 97: 129, 129: 65}[int(assigned["spectrum.bins"])])
+        radio.wait_for(lambda v: v.get("spectrum.bins") == expected_bins, sections=("channel",),
+                       what="second side key running its assigned action")
+        radio.press("back")
+        radio.press("0")
+        restored = radio.wait_for(lambda v: v.get("spectrum.active") == "1", sections=("channel",),
+                                  what="remembered side-key assignments")
+        assert restored["spectrum.sk1_key"] == "filter" and restored["spectrum.sk2_key"] == "bandwidth"
+    finally:
+        radio.press("back", LONG)
+
+
+@pytest.mark.feature("spectrum")
+@pytest.mark.needs_switch("SPECTRUM")
 def test_spectrum_numeric_controls_without_keypad(radio):
     radio.go_home()
     try:

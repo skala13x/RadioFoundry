@@ -6,7 +6,23 @@
 // A DTMF key (input_dtmf_digit) goes to the DTMF callback first; a hold it takes gives no gestures (radio-features.md
 // 3.7).
 #include <string.h>
+#include "config.h"
 #include "input/input_engine.h"
+
+#if CONFIG_SPECTRUM
+void input_spectrum_keymap(keymap_entry_t *map, uint8_t len, const uint8_t *side_keys, uint8_t count)
+{
+	for (uint8_t role = 0; role < count && role < 2; role++) {
+		for (uint8_t i = 0; i < len; i++) {
+			if (map[i].bit != side_keys[role]) continue;
+			map[i].short_action = role == 0 ? ACT_SPECTRUM_SK1 : ACT_SPECTRUM_SK2;
+			map[i].long_action = ACT_NONE;
+			map[i].raw_edges = map[i].repeat = false;
+			map[i].dtmf = 0;
+		}
+	}
+}
+#endif
 
 void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t keymap_len, uint32_t now_ms)
 {

@@ -2530,6 +2530,12 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 #if CONFIG_SPECTRUM
+	if (board.spectrum_side_keys && (ev->action == ACT_SPECTRUM_SK1 || ev->action == ACT_SPECTRUM_SK2)) {
+		// The override stays in force in settings and entry, where these keys do nothing.
+		if (stack[sp].scr == SCR_SPECTRUM && ev->gesture == GESTURE_PRESS)
+			ui_scr[SCR_SPECTRUM]->key(ev);
+		return;
+	}
 	// Short * and # on the analyzer belong to its receiver controls, ahead of quick settings and banners.
 	if (stack[sp].scr == SCR_SPECTRUM && ev->gesture == GESTURE_PRESS &&
 	    (ev->action == ACT_QUICK || ev->action == ACT_CONTEXT) && ui_scr[SCR_SPECTRUM]->key(ev))

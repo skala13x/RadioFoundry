@@ -1559,6 +1559,9 @@ void sim_dual_back_select(bool on)
 	board.dual_back_select = on;
 }
 
+static bool spectrum_side_keys;
+void sim_spectrum_side_keys(bool on) { spectrum_side_keys = board.spectrum_side_keys = on; }
+
 static bool ab_key_available = true;
 
 void sim_ab_key_available(bool on)
@@ -1614,7 +1617,7 @@ static struct {
 	uint16_t dwell_ms;
 	int8_t scale_db;
 	uint8_t auto_peak;
-	uint8_t hash_key, star_key;
+	uint8_t hash_key, star_key, sk1_key, sk2_key;
 	bool narrow, center_tuner;
 } spectrum_preferences;
 
@@ -1656,6 +1659,8 @@ void ui_svc_spectrum(uint8_t cmd, int32_t value)
 		s->center_tuner = spectrum_preferences.center_tuner;
 		s->hash_key = spectrum_preferences.hash_key;
 		s->star_key = spectrum_preferences.star_key;
+		s->sk1_key = spectrum_preferences.sk1_key;
+		s->sk2_key = spectrum_preferences.sk2_key;
 		uint32_t first = spectrum_frequency(s, 0), tuner = spectrum_preferences.tuner;
 		if (!s->center_tuner && tuner >= first && tuner <= spectrum_frequency(s, s->bins - 1))
 			s->tuner = (uint8_t)((tuner - first + s->step_hz / 2) / s->step_hz);
@@ -1680,6 +1685,8 @@ void ui_svc_spectrum(uint8_t cmd, int32_t value)
 		spectrum_preferences.center_tuner = s->center_tuner;
 		spectrum_preferences.hash_key = s->hash_key;
 		spectrum_preferences.star_key = s->star_key;
+		spectrum_preferences.sk1_key = s->sk1_key;
+		spectrum_preferences.sk2_key = s->sk2_key;
 		if (cmd == SPECTRUM_TUNER || cmd == SPECTRUM_CENTER || cmd == SPECTRUM_STEP || cmd == SPECTRUM_BANDWIDTH ||
 		    cmd == SPECTRUM_CENTER_TUNER) {
 			spectrum_preferences.center = s->center_hz;
@@ -2976,6 +2983,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.side_key_names = maps[map].names;
 	board.side_key_count = maps[map].side_n;
 	board.caps = maps[map].caps;
+	board.spectrum_side_keys = spectrum_side_keys;
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
@@ -3002,8 +3010,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	spectrum_preferences.dwell_ms = 10;
 	spectrum_preferences.auto_peak = SPECTRUM_AUTO_SWEEP;
 	spectrum_preferences.center_tuner = true;
-	spectrum_preferences.hash_key = SPECTRUM_KEY_SQL_UP;
-	spectrum_preferences.star_key = SPECTRUM_KEY_SQL_DOWN;
+	spectrum_preferences.hash_key = board.spectrum_side_keys ? SPECTRUM_KEY_BANDWIDTH : SPECTRUM_KEY_SQL_UP;
+	spectrum_preferences.star_key = board.spectrum_side_keys ? SPECTRUM_KEY_CENTER_TUNER : SPECTRUM_KEY_SQL_DOWN;
+	spectrum_preferences.sk1_key = SPECTRUM_KEY_SQL_UP;
+	spectrum_preferences.sk2_key = SPECTRUM_KEY_SQL_DOWN;
 	ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 0);
 #endif
 #if CONFIG_DMR_AES
@@ -3220,20 +3230,24 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		return true;
 	}
 	// "sk2": the key itself, whatever the key map gives it (keys[] are actions, which any side key can send)
-	if (strcmp(name, "sk2") == 0) {
+	if (strcmp(name, "sk1") == 0 || strcmp(name, "sk2") == 0) {
 		for (int i = 0; i < board.keymap_len; i++) {
 			const keymap_entry_t *k = &board.keymap[i];
-			if (k->bit != K_SK2)
+			if (k->bit != (name[2] == '1' ? K_SK1 : K_SK2))
 				continue;
 			input_event_t ev = { lng ? k->long_action : k->short_action,
 					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+#if CONFIG_SPECTRUM
+			if (board.spectrum_side_keys && spectrum.active)
+				ev.action = lng ? ACT_NONE : name[2] == '1' ? ACT_SPECTRUM_SK1 : ACT_SPECTRUM_SK2;
+#endif
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
 			ui_app_key(&ev);
 			advance(PRESS_MS / 2);
 			return true;
 		}
-		snprintf(err, len, "no SK2 on this key map");
+		snprintf(err, len, "no %s on this key map", name);
 		return false;
 	}
 	for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
@@ -3449,6 +3463,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "spec_center_tuner") == 0) snprintf(got, sizeof got, "%u", view.spectrum.center_tuner);
 	else if (strcmp(key, "spec_hash_key") == 0) snprintf(got, sizeof got, "%u", view.spectrum.hash_key);
 	else if (strcmp(key, "spec_star_key") == 0) snprintf(got, sizeof got, "%u", view.spectrum.star_key);
+	else if (strcmp(key, "spec_sk1_key") == 0) snprintf(got, sizeof got, "%u", view.spectrum.sk1_key);
+	else if (strcmp(key, "spec_sk2_key") == 0) snprintf(got, sizeof got, "%u", view.spectrum.sk2_key);
 #endif
 	else if (strcmp(key, "hotspot") == 0) snprintf(got, sizeof got, "%u", hotspot_on);
 	else if (strcmp(key, "usbnet") == 0) snprintf(got, sizeof got, "%u", usb_net);
@@ -3825,6 +3841,12 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_SPECTRUM
+	if (strcmp(t, "spectrumkeys") == 0) {
+		board.spectrum_side_keys = true; // this shot only; sim_reset restores the selected board option
+		spectrum_preferences.hash_key = SPECTRUM_KEY_BANDWIDTH;
+		spectrum_preferences.star_key = SPECTRUM_KEY_CENTER_TUNER;
+		return true;
+	}
 	if (strcmp(t, "spectrumrxend") == 0 && spectrum.active) {
 		for (unsigned ms = 0; ms <= SPECTRUM_RELEASE_MS; ms += SPECTRUM_SETTLE_MS) {
 			advance(SPECTRUM_SETTLE_MS);

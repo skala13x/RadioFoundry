@@ -29,6 +29,10 @@ static input_engine_t engine;
 // until no key is held, so a key never changes meaning between its press and its release
 static keymap_entry_t keymap_live[INPUT_KEYS_MAX], keymap_next[INPUT_KEYS_MAX];
 static volatile bool keymap_pending;
+#if CONFIG_SPECTRUM
+static volatile bool spectrum_keys;
+static bool spectrum_keys_live;
+#endif
 static QueueHandle_t events;
 static volatile uint32_t raw_keys;
 static volatile int32_t enc_total;
@@ -161,10 +165,19 @@ static void input_task(void *arg)
 			enc_carry = (int16_t)(steps > 0 ? steps - 127 : steps + 127);
 			steps = steps > 0 ? 127 : -127;
 		}
-		if (keymap_pending && engine.held == 0) {
+		bool map_changed = keymap_pending;
+#if CONFIG_SPECTRUM
+		map_changed = map_changed || spectrum_keys != spectrum_keys_live;
+#endif
+		if (map_changed && engine.held == 0) {
 			taskENTER_CRITICAL();
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
+#if CONFIG_SPECTRUM
+			spectrum_keys_live = spectrum_keys;
+			if (spectrum_keys_live)
+				input_spectrum_keymap(keymap_live, engine.keymap_len, board.side_keys, board.side_key_count);
+#endif
 			taskEXIT_CRITICAL();
 		}
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
@@ -178,6 +191,8 @@ void input_start(void)
 	configASSERT(events != NULL);
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
+	if (!keymap_pending)
+		memcpy(keymap_next, keymap_live, sizeof(keymap_next));
 	input_engine_init(&engine, keymap_live, n, hal_millis());
 	switch_follow_init(&sw_follow);
 #if CONFIG_DTMF
@@ -227,6 +242,13 @@ void input_set_timing(uint16_t long_ms, uint16_t repeat_ms)
 	timing = ((uint32_t)long_ms << 16) | repeat_ms;
 	long_now = long_ms != 0 ? long_ms : INPUT_LONG_MS;
 }
+
+#if CONFIG_SPECTRUM
+void input_set_spectrum(bool on)
+{
+	spectrum_keys = on && board.spectrum_side_keys;
+}
+#endif
 
 void input_set_keymap(const keymap_entry_t *map)
 {

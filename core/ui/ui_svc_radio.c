@@ -41,7 +41,12 @@
 
 
 #if CONFIG_SPECTRUM
-void ui_svc_spectrum(uint8_t cmd, int32_t value) { radio_req_spectrum(cmd, value); }
+void ui_svc_spectrum(uint8_t cmd, int32_t value)
+{
+	if (cmd == SPECTRUM_START || cmd == SPECTRUM_STOP)
+		input_set_spectrum(cmd == SPECTRUM_START);
+	radio_req_spectrum(cmd, value);
+}
 #endif
 
 uint32_t ui_svc_feat_voice(void)

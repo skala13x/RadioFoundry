@@ -29,6 +29,8 @@ bool spectrum_start(spectrum_t *s, uint32_t center, uint32_t lo, uint32_t hi, ui
 	s->center_tuner = true;
 	s->hash_key = SPECTRUM_KEY_SQL_UP;
 	s->star_key = SPECTRUM_KEY_SQL_DOWN;
+	s->sk1_key = SPECTRUM_KEY_SQL_UP;
+	s->sk2_key = SPECTRUM_KEY_SQL_DOWN;
 	s->dwell_ms = SPECTRUM_SETTLE_MS;
 	s->bins = (uint8_t)bins;
 	s->tuner = s->bins / 2;
@@ -51,6 +53,7 @@ static bool restart(spectrum_t *s, uint32_t center, uint32_t lo, uint32_t hi, ui
 	uint16_t dwell_ms = s->dwell_ms;
 	uint8_t auto_peak = s->auto_peak;
 	uint8_t hash_key = s->hash_key, star_key = s->star_key;
+	uint8_t sk1_key = s->sk1_key, sk2_key = s->sk2_key;
 	bool narrow = s->narrow, center_tuner = s->center_tuner;
 	int8_t scale_db = s->scale_db;
 	if (!spectrum_start(s, center, lo, hi, step, bins, now))
@@ -60,6 +63,8 @@ static bool restart(spectrum_t *s, uint32_t center, uint32_t lo, uint32_t hi, ui
 	s->auto_peak = auto_peak;
 	s->hash_key = hash_key;
 	s->star_key = star_key;
+	s->sk1_key = sk1_key;
+	s->sk2_key = sk2_key;
 	s->narrow = narrow;
 	s->center_tuner = center_tuner;
 	s->scale_db = scale_db;
@@ -196,11 +201,13 @@ bool spectrum_adjust(spectrum_t *s, uint8_t cmd, int32_t value, uint32_t now)
 {
 	if (!s->active)
 		return false;
-	if (cmd == SPECTRUM_HASH_KEY || cmd == SPECTRUM_STAR_KEY) {
+	if (cmd == SPECTRUM_HASH_KEY || cmd == SPECTRUM_STAR_KEY || cmd == SPECTRUM_SK1_KEY || cmd == SPECTRUM_SK2_KEY) {
 		if (value < 0 || value >= SPECTRUM_KEY_COUNT)
 			return false;
 		if (cmd == SPECTRUM_HASH_KEY) s->hash_key = (uint8_t)value;
-		else s->star_key = (uint8_t)value;
+		else if (cmd == SPECTRUM_STAR_KEY) s->star_key = (uint8_t)value;
+		else if (cmd == SPECTRUM_SK1_KEY) s->sk1_key = (uint8_t)value;
+		else s->sk2_key = (uint8_t)value;
 		return true;
 	}
 	if (cmd == SPECTRUM_CENTER_TUNER) {
@@ -338,6 +345,8 @@ void spectrum_read(const spectrum_t *s, spectrum_view_t *v)
 	v->sweeps = s->sweeps;
 	v->hash_key = s->hash_key;
 	v->star_key = s->star_key;
+	v->sk1_key = s->sk1_key;
+	v->sk2_key = s->sk2_key;
 	memcpy(v->level, s->level, sizeof v->level);
 	for (unsigned i = 0; i < SPECTRUM_BINS; i++)
 		v->peak[i] = spectrum_peak_level(s, i);

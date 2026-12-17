@@ -3027,6 +3027,37 @@ static int check_spectrum_tuner_text(void)
 }
 #endif
 
+#if CONFIG_SPECTRUM
+static const flow_t spectrum_side_flows[] = {
+	{ "Spectrum side-key defaults", "", "ok 6 0 ok up up up",
+	  "screen=spectrum-settings count=13 focus=SK2 shows=SK1 shows=SK2 spec_sk1_key=4 spec_sk2_key=5 spec_star_key=3 spec_hash_key=0", 7, false },
+	{ "Spectrum SK1 raises squelch", "ok 6 0", "sk1",
+	  "screen=spectrum spec_squelch=-55 monitor=0 scanning=0", 1, false },
+	{ "Spectrum SK2 lowers squelch", "ok 6 0", "sk2",
+	  "screen=spectrum spec_squelch=-65 dual=0 scanning=0", 1, false },
+	{ "Spectrum side-key board star defaults to center tuner", "ok 6 0", "quick",
+	  "screen=spectrum spec_center_tuner=0 spec_squelch=-60", 1, false },
+	{ "Spectrum side-key board hash defaults to bandwidth", "ok 6 0", "ctx",
+	  "screen=spectrum spec_bins=129 spec_squelch=-60", 1, false },
+	{ "Spectrum SK1 assignment does not run its action", "ok 6 0 ok up up up up", "ok ok",
+	  "screen=spectrum-settings focus=SK1 spec_sk1_key=0 spec_bins=97 spec_squelch=-60", 2, false },
+	{ "Spectrum SK1 runs its chosen action", "ok 6 0 ok up up up up ok ok back", "sk1",
+	  "screen=spectrum spec_sk1_key=0 spec_bins=129", 1, false },
+	{ "Spectrum SK2 runs its chosen action", "ok 6 0 ok up up up ok ok back", "sk2",
+	  "screen=spectrum spec_sk2_key=1 spec_auto=2", 1, false },
+	{ "Spectrum side-key assignments survive reopening", "ok 6 0 ok up up up ok ok up ok ok back back", "0",
+	  "screen=spectrum spec_sk1_key=0 spec_sk2_key=1 spec_star_key=3 spec_hash_key=0", 1, false },
+	{ "Spectrum side keys do nothing while typing", "ok 6 0 4", "sk1 sk2",
+	  "screen=spectrum spec_squelch=-60 spec_bins=97 spec_center=453625000", 2, false },
+	{ "Spectrum side keys do nothing in settings", "ok 6 0 ok", "sk1 sk2 long:sk1 long:sk2",
+	  "screen=spectrum-settings spec_squelch=-60 dual=0 scanning=0", 4, false },
+	{ "Spectrum side keys keep the graph ahead of banners", "ok 6 0 msg:9991234,Hello", "sk1 sk2",
+	  "screen=spectrum spec_squelch=-60 dual=0", 2, false },
+	{ "Spectrum SK2 returns to its ordinary role after exit", "ok 6 0 back long:back", "sk2",
+	  "screen=home spec_active=0 toast=Turn_on_dual_watch_first", 1, false },
+};
+#endif
+
 int main(void)
 {
 	if (check_name_is_id() != 0)
@@ -3088,6 +3119,12 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
 		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
 	sim_star_space(false);
+#if CONFIG_SPECTRUM
+	sim_spectrum_side_keys(true);
+	for (size_t i = 0; i < sizeof spectrum_side_flows / sizeof spectrum_side_flows[0]; i++)
+		run_flow(&spectrum_side_flows[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "side-key analyzer");
+	sim_spectrum_side_keys(false);
+#endif
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();

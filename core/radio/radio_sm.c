@@ -10051,6 +10051,7 @@ static void spectrum_persist(const spectrum_t *s, uint8_t cmd, uint32_t now_ms)
 	st->spectrum_narrow = s->narrow;
 	st->spectrum_center_tuner = s->center_tuner;
 	st->spectrum_keys = spectrum_keys_pack(s->hash_key, s->star_key);
+	st->spectrum_side_keys = SPECTRUM_SIDE_KEYS_MARKER | spectrum_keys_pack(s->sk1_key, s->sk2_key);
 	// Automatic capture must not replace the owner's tuning preference or keep postponing the flash save.
 	if (cmd == SPECTRUM_TUNER || cmd == SPECTRUM_CENTER || cmd == SPECTRUM_STEP || cmd == SPECTRUM_BANDWIDTH ||
 	    cmd == SPECTRUM_CENTER_TUNER) {
@@ -10080,7 +10081,8 @@ static void spectrum_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 		}
 		if (adjusted) {
 			bool tune_needed = req->arg != SPECTRUM_DWELL && req->arg != SPECTRUM_AUTO_PEAK && req->arg != SPECTRUM_SCALE &&
-				req->arg != SPECTRUM_HASH_KEY && req->arg != SPECTRUM_STAR_KEY;
+				req->arg != SPECTRUM_HASH_KEY && req->arg != SPECTRUM_STAR_KEY &&
+				req->arg != SPECTRUM_SK1_KEY && req->arg != SPECTRUM_SK2_KEY;
 			if (req->arg == SPECTRUM_CENTER_TUNER)
 				tune_needed = before != spectrum_receiver_hz(s);
 			if (tune_needed && !spectrum_tune(sm)) spectrum_stop(sm, now_ms);
@@ -10165,7 +10167,11 @@ static void spectrum_request(radio_sm_t *sm, const radio_req_t *req, uint32_t no
 	s->narrow = SETTINGS_FIELD(spectrum_narrow) == 1;
 	s->center_tuner = SETTINGS_FIELD(spectrum_center_tuner) == 1;
 	uint8_t keys = SETTINGS_FIELD(spectrum_keys);
+	if (board.spectrum_side_keys && !spectrum_keys_valid(keys)) keys = 0;
 	spectrum_keys_unpack(keys, &s->hash_key, &s->star_key);
+	keys = SETTINGS_FIELD(spectrum_side_keys);
+	if ((keys & 0xc0u) != SPECTRUM_SIDE_KEYS_MARKER) keys = SPECTRUM_SIDE_KEYS_DEFAULT;
+	spectrum_keys_unpack(keys & 0x3fu, &s->sk1_key, &s->sk2_key);
 	uint32_t tuner = SETTINGS_FIELD(spectrum_tuner_hz);
 	uint32_t first = spectrum_frequency(s, 0), last = spectrum_frequency(s, s->bins - 1);
 	if (!s->center_tuner && tuner >= first && tuner <= last)

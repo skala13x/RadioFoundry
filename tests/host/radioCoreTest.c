@@ -2829,6 +2829,47 @@ static void test_spectrum_key_preferences(void)
 	CHECK(s->hash_key == SPECTRUM_KEY_SQL_UP && s->star_key == SPECTRUM_KEY_SQL_DOWN);
 	spectrum_cmd(SPECTRUM_STOP, 0);
 }
+static void test_spectrum_side_key_preferences(void)
+{
+	board.spectrum_side_keys = true;
+	dmr_start(true);
+	spectrum_cmd(SPECTRUM_START, 0);
+	spectrum_view_t *s = &sm.view.spectrum;
+	CHECK(s->hash_key == SPECTRUM_KEY_BANDWIDTH && s->star_key == SPECTRUM_KEY_CENTER_TUNER);
+	CHECK(s->sk1_key == SPECTRUM_KEY_SQL_UP && s->sk2_key == SPECTRUM_KEY_SQL_DOWN);
+	spectrum_cmd(SPECTRUM_SQUELCH, -160);
+	run(20);
+	CHECK(hw.audio && s->audio_open);
+	int retunes = hw.rx_calls;
+	spectrum_cmd(SPECTRUM_SK1_KEY, SPECTRUM_KEY_FILTER);
+	spectrum_cmd(SPECTRUM_SK2_KEY, SPECTRUM_KEY_AUTO_PEAK);
+	CHECK(hw.audio && s->audio_open && hw.rx_calls == retunes);
+	CHECK(SETTINGS_FIELD(spectrum_side_keys) == (SPECTRUM_SIDE_KEYS_MARKER | 0x0a));
+	for (unsigned a = 0; a < SPECTRUM_KEY_COUNT; a++) {
+		for (unsigned b = 0; b < SPECTRUM_KEY_COUNT; b++) {
+			spectrum_cmd(SPECTRUM_SK1_KEY, (int32_t)a);
+			spectrum_cmd(SPECTRUM_SK2_KEY, (int32_t)b);
+			spectrum_cmd(SPECTRUM_STEP, 6250);
+			spectrum_cmd(SPECTRUM_STOP, 0);
+			boot();
+			spectrum_cmd(SPECTRUM_START, 0);
+			CHECK(s->sk1_key == a && s->sk2_key == b);
+			CHECK(s->hash_key == SPECTRUM_KEY_BANDWIDTH && s->star_key == SPECTRUM_KEY_CENTER_TUNER);
+		}
+	}
+	spectrum_cmd(SPECTRUM_STOP, 0);
+	settings_t *st = settings_begin();
+	st->spectrum_side_keys = 0xff;
+	st->spectrum_keys = 0xff;
+	settings_end(now);
+	spectrum_cmd(SPECTRUM_START, 0);
+	CHECK(s->sk1_key == SPECTRUM_KEY_SQL_UP && s->sk2_key == SPECTRUM_KEY_SQL_DOWN);
+	CHECK(s->hash_key == SPECTRUM_KEY_BANDWIDTH && s->star_key == SPECTRUM_KEY_CENTER_TUNER);
+	spectrum_cmd(SPECTRUM_STOP, 0);
+	board.spectrum_side_keys = false;
+}
+
+
 #endif
 
 static void test_dmr_rx(void)
@@ -5354,6 +5395,7 @@ void input_set_dtmf_block(bool b) { dtmf_blocked = b; }
 static keymap_entry_t got_keymap[4];
 static int keymap_sets;
 void input_set_keymap(const keymap_entry_t *map) { memcpy(got_keymap, map, sizeof(got_keymap)); keymap_sets++; }
+void input_set_spectrum(bool on) { (void)on; }
 void hostlink_set_hotspot_allowed(bool on) { (void)on; }
 void hostlink_settings_changed(void) { }
 static int32_t ram[UI_SET_COUNT];
@@ -15102,6 +15144,7 @@ int main(void)
 	test_spectrum_center_tuner();
 	test_spectrum_edge_pan();
 	test_spectrum_key_preferences();
+	test_spectrum_side_key_preferences();
 	test_spectrum_display_preferences();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_spectrum_dual_restore();

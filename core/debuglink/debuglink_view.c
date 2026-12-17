@@ -229,6 +229,8 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "spectrum.filter=%s\n", s->narrow ? "narrow" : "wide");
 	dl_text(t, "spectrum.center_tuner=%u\n", s->center_tuner);
 	dl_text(t, "spectrum.hash_key=%s\nspectrum.star_key=%s\n", spectrum_key_name(s->hash_key), spectrum_key_name(s->star_key));
+	if (board.spectrum_side_keys)
+		dl_text(t, "spectrum.sk1_key=%s\nspectrum.sk2_key=%s\n", spectrum_key_name(s->sk1_key), spectrum_key_name(s->sk2_key));
 	unsigned peak = spectrum_view_strongest(s);
 	uint8_t level = spectrum_view_peak_level(s, peak);
 	dl_text(t, "spectrum.peak_hz=%u\nspectrum.peak_dbm=%d\n",

@@ -76,6 +76,7 @@ const board_t board = {
 	.name = "DM-32UV",
 #include "board_fields.h"
 	.dual_back_select = true,
+	.spectrum_side_keys = true,
 #if CONFIG_AIR
 	.baseband = &dm32_copy,
 #endif

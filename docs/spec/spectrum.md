@@ -126,14 +126,24 @@ confirms it. Entry uses the VFO's positional MHz digits; # is an optional separa
 one digit, then cancels an empty editor. Back outside entry closes the analyzer; long Back returns Home.
 
 On the graph, short `#` and `*` run their assigned actions. Defaults are SQL up for `#` and SQL down
-for `*`. Each key can independently control Bandwidth, Auto peak, Filter, Center tuner, SQL up or SQL down, including the same
+for `*`. A board with `board.spectrum_side_keys` also offers its first two physical side keys. Their defaults are
+SQL up and SQL down, while `#` defaults to Bandwidth and `*` to Center tuner. Other boards retain the two-key
+defaults. Each key can independently control Bandwidth, Auto peak, Filter, Center tuner, SQL up or SQL down, including the same
 action on both keys. A press cycles or toggles the selected parameter and shows its new value in a toast. It uses
 the same range check and radio request as that parameter's menu row. SQL up raises the squelch threshold by 5 dB;
 SQL down lowers it by 5 dB, both clamped to -160..0 dBm. They show `Squelch updated: -65 dBm` with the new threshold
 and persist it through the normal squelch request. Compact screens temporarily reserve the footer for toasts;
 without one, the graph uses that space. The graph owns these short keys ahead of
 quick settings and message banners. During numeric entry, # keeps its separator role and * does not run its
-action. Long-key actions retain their normal meanings.
+action. Long-key actions retain their normal meanings for `*` and `#`.
+
+The input task overlays the first two physical side keys before gesture processing, ahead of ordinary key
+assignments and monitor forwarding. The overlay uses `ACT_SPECTRUM_SK1` / `ACT_SPECTRUM_SK2` on short presses;
+holds have no action. It remains in force while the analyzer's settings or a numeric editor is open, where those
+keys do nothing. Enter and leave use the existing input key-map path; changes wait until every held key is
+released, so a monitor press always keeps its matching release. The ordinary assigned map returns after exit.
+The board opt-in and model-specific defaults are documented on the radio's reference page
+([which radios](../feature-matrix.md)).
 
 OK outside entry opens **Spectrum Settings** (`screen=spectrum-settings`), a standard list with these rows:
 
@@ -148,8 +158,9 @@ OK outside entry opens **Spectrum Settings** (`screen=spectrum-settings`), a sta
 | Center tuner | Toggle | On (default) / Off |
 | Show header | Cycle | Peak (default) / Tuner / Off |
 | Show squelch | Toggle the threshold marker | On (default) / Off |
-| * key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up / SQL down (default) |
-| # key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up (default) / SQL down |
+| First two side keys (only with `board.spectrum_side_keys`) | Cycle the assigned action | The same six actions; defaults SQL up and SQL down |
+| * key | Cycle the assigned action | The same six actions; default SQL down without side-key assignments, otherwise Center tuner |
+| # key | Cycle the assigned action | The same six actions; default SQL up without side-key assignments, otherwise Bandwidth |
 
 Up/down navigate that menu. Squelch entry accepts magnitude 0..160 and adds a minus to every nonzero value, including while editing. Zero displays as `0 dBm`, never `-0 dBm`. Numeric values outside their ranges are refused, never wrapped. Back in an editor
 deletes, then cancels; Back in the menu returns to the running graph. Long Back closes both. Global quick settings
@@ -158,11 +169,11 @@ and banner actions do not consume numeric-editor keys.
 Without `CAP_KEYPAD`, numeric editors start at the current value. Up/Down or encoder steps change the preview;
 OK applies it and Back cancels it without changing reception or stored preferences. Squelch moves by 1 dB,
 spacing by 10 Hz (0.01 kHz), and dwell by 1 ms; all clamp to their supported ranges. Spacing also respects the
-current band's room for the selected point count. The eleven shared rows keep their order. Only these radios gain
+current band's room for the selected point count. The eleven shared rows keep their order; enabled side-key rows appear immediately before the `* key` and `# key` rows. Only these radios gain
 a first **Center** (center frequency) row: the preview moves by the selected sweep spacing and crosses gaps to the next
 active board band that can hold the window, excluding the separate broadcast receiver. It stops at the outer
 limits. Optional mic digits switch the editor to direct numeric entry. Radios with a keypad retain their empty
-digit editors and the eleven-row settings menu.
+digit editors and omit the Center row.
 
 With **Center tuner** off, left/right and the encoder move the tuner one bin inside the window. At an
 endpoint, the next outward step pans the window by one sweep spacing and leaves the tuner at that same endpoint,
@@ -205,11 +216,11 @@ Manual changes update appended `spectrum_*` fields of `settings_t` through the n
 ([settings-store.md](settings-store.md)). Power-off flushes pending changes. Automatic captures and RSSI samples
 never update settings or postpone a save. Only manual tuner, center, spacing, BW and Center tuner edits can change the saved tuner.
 Opening the analyzer restores its settings; it does not start automatically on Home after boot.
-Fresh settings use the defaults below. Valid saved preferences, including earlier -80 dBm / 129-point defaults,
-are restored unchanged; opening the analyzer never resets them.
+Fresh settings use the defaults below. Saved receiver and display preferences, including earlier -80 dBm /
+129-point defaults, remain unchanged. Shortcut migration is described below.
 
 Records from before Spectrum retain their old fields and gain defaults: current-channel center, Center tuner on,
-SQL up for `#`, SQL down for `*`, 12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains 10 ms dwell, Auto peak on and zero
+the board's shortcut defaults, 12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains 10 ms dwell, Auto peak on and zero
 dBm offset. The 432-byte record gains Wide filtering and a direct dBm threshold without changing the old field's
 meaning. When `spectrum_squelch_dbm` is unset (`INT16_MIN`) or invalid, a valid legacy level is imported as
 `legacy - 160`: old 80 becomes -80 dBm, old 40 becomes -120 dBm and old zero becomes -160 dBm (open).
@@ -222,14 +233,21 @@ zero and invalid values retain the independent tuner. Fresh settings use 1; stor
 Bits 0..1 and bit 4 store the # action (0 Bandwidth, 1 Auto peak, 2 Filter, 3 Center tuner, 4 SQL up, 5 SQL down).
 Bits 2..3 and bit 5 store the * action with 0 Center tuner, 1 Bandwidth, 2 Auto peak, 3 Filter, 4 SQL up and 5 SQL down.
 The original low four bits keep their meaning, including the zero-byte legacy assignments. Fresh settings use
-`0x34` (# SQL up, * SQL down).
+`0x34` (# SQL up, * SQL down), or `0x00` (# Bandwidth, * Center tuner) when `board.spectrum_side_keys` is enabled.
 Bits 6..7 are reserved; either nonzero bit or an action code 6 or 7 restores both defaults. An older build reading
 a SQL assignment restores its default shortcuts. Assignment edits do not retune, mute, or activate the
 chosen action. Center, spacing, point-count and filter changes preserve the assignments. Earlier records and existing Off preferences retain their
 behavior. The appended `spectrum_display` byte at offset 436 stores Show header in bits 0..1 (0 Peak, 1 Tuner,
 2 Off) and hides the squelch marker with bit 2. Zero preserves the Peak / On defaults; invalid values restore
 both defaults. The previous 436-byte record upgrades without changing other preferences. The record is now 440
-bytes including tail padding; all earlier field offsets stay unchanged.
+bytes including tail padding; all earlier field offsets stay unchanged. `spectrum_side_keys` uses former tail
+padding at offset 437: bits 0..5 use the same packing as `spectrum_keys` for the first and second side keys,
+with bits 6..7 equal to `10` as an initialization marker. The default is `0xb4` (SQL up / SQL down).
+Missing markers and invalid actions restore the side-key defaults. On a board that enables side-key assignments,
+an older record without that marker also changes the old standard `0x34` pair to `0x00`; other saved `*` / `#`
+assignments remain unchanged. Migration is saved through the normal settings service. A later deliberate choice
+of `0x34` remains saved because the marker already exists. The two extra shortcut fields add four bytes, including
+alignment, to the engine's 828-byte state; peak-history storage is unchanged.
 
 Invalid frequencies fall back to the current channel; invalid spacing or count to 12.50 kHz / 97 points; invalid
 dwell to 10 ms, automatic mode to After sweep, filter to Wide and offset to zero. The saved tuner rounds to the nearest bin
@@ -237,7 +255,7 @@ inside the restored window, otherwise starts at the center. Existing -40, 0 and 
 
 GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`, `step_hz`, `index`, `tuner_hz`,
 `squelch`, `threshold_dbm`, `am` (the active analyzer receiver is in AM), `bins`, `sweeps`, `dwell_ms`, `auto_peak` (0 Off, 1 either enabled mode),
-`auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
+`auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `sk1_key` and `sk2_key` with the same action names when the board opts in, `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
 `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,

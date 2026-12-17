@@ -17,7 +17,7 @@
 
 enum { SPECTRUM_STOP, SPECTRUM_START, SPECTRUM_TUNER, SPECTRUM_CENTER, SPECTRUM_STEP, SPECTRUM_SQUELCH,
 	SPECTRUM_BANDWIDTH, SPECTRUM_DWELL, SPECTRUM_AUTO_PEAK, SPECTRUM_SCALE, SPECTRUM_FILTER, SPECTRUM_CENTER_TUNER,
-	SPECTRUM_HASH_KEY, SPECTRUM_STAR_KEY };
+	SPECTRUM_HASH_KEY, SPECTRUM_STAR_KEY, SPECTRUM_SK1_KEY, SPECTRUM_SK2_KEY };
 enum { SPECTRUM_AUTO_OFF, SPECTRUM_AUTO_SWEEP, SPECTRUM_AUTO_IMMEDIATE, SPECTRUM_AUTO_COUNT };
 // Stored key action IDs; keep their order when adding UI options.
 enum { SPECTRUM_KEY_BANDWIDTH, SPECTRUM_KEY_AUTO_PEAK, SPECTRUM_KEY_FILTER, SPECTRUM_KEY_CENTER_TUNER,
@@ -35,7 +35,7 @@ typedef struct {
 	uint32_t center_hz, step_hz, lo_hz, hi_hz, due_ms, release_ms, sweeps;
 	uint32_t peak_ms;
 	uint8_t level[SPECTRUM_BINS], peak[SPECTRUM_PEAK_BUCKETS][SPECTRUM_BINS]; // dBm + 160; 255 means unread
-	uint8_t hash_key, star_key;	// use the former tail padding; SPECTRUM_KEY_*
+	uint8_t hash_key, star_key, sk1_key, sk2_key;	// SPECTRUM_KEY_*
 } spectrum_t;
 
 // Read-only snapshot: keep the five history buckets in the radio task, not in every UI/host view copy.
@@ -49,11 +49,20 @@ typedef struct {
 	int16_t squelch_dbm;
 	uint32_t center_hz, step_hz, lo_hz, hi_hz, sweeps;
 	uint8_t level[SPECTRUM_BINS], peak[SPECTRUM_BINS];
-	uint8_t hash_key, star_key;
+	uint8_t hash_key, star_key, sk1_key, sk2_key;
 } spectrum_view_t;
 
 _Static_assert(SPECTRUM_BINS <= UINT8_MAX && SPECTRUM_BINS % 2 == 1, "spectrum bin indices fit and have a center");
 _Static_assert(SPECTRUM_KEY_COUNT <= 8, "settings key actions occupy three bits each");
+
+#define SPECTRUM_SIDE_KEYS_MARKER 0x80u
+#define SPECTRUM_SIDE_KEYS_DEFAULT 0xb4u	// marker | packed SQL up / SQL down
+
+static inline bool spectrum_keys_valid(uint8_t keys)
+{
+	return !(keys & 0xc0u) && ((keys & 3u) | ((keys >> 2) & 4u)) < SPECTRUM_KEY_COUNT &&
+		(((keys >> 2) & 3u) | ((keys >> 3) & 4u)) < SPECTRUM_KEY_COUNT;
+}
 
 // Keep the original low four bits, including the star key's zero = Center tuner default.
 static inline uint8_t spectrum_keys_pack(uint8_t hash, uint8_t star)
@@ -68,7 +77,7 @@ static inline void spectrum_keys_unpack(uint8_t keys, uint8_t *hash, uint8_t *st
 	*star = SPECTRUM_KEY_SQL_DOWN;
 	uint8_t h = (keys & 3u) | ((keys >> 2) & 4u);
 	uint8_t code = ((keys >> 2) & 3u) | ((keys >> 3) & 4u);
-	if ((keys & 0xc0u) || h >= SPECTRUM_KEY_COUNT || code >= SPECTRUM_KEY_COUNT)
+	if (!spectrum_keys_valid(keys))
 		return;
 	*hash = h;
 	*star = code == 0 ? SPECTRUM_KEY_CENTER_TUNER : code <= SPECTRUM_KEY_CENTER_TUNER ? code - 1u : code;

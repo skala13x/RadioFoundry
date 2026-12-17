@@ -28,6 +28,7 @@ static void test_view_snapshot(void)
 	CHECK(v.scale_db == s.scale_db && v.dwell_ms == s.dwell_ms && v.squelch_dbm == s.squelch_dbm);
 	CHECK(v.center_hz == s.center_hz && v.step_hz == s.step_hz && v.lo_hz == s.lo_hz && v.hi_hz == s.hi_hz);
 	CHECK(v.hash_key == s.hash_key && v.star_key == s.star_key);
+	CHECK(v.sk1_key == s.sk1_key && v.sk2_key == s.sk2_key);
 	CHECK(memcmp(v.level, s.level, sizeof v.level) == 0);
 	for (unsigned i = 0; i < SPECTRUM_BINS; i++) {
 		CHECK(spectrum_view_peak_level(&v, i) == spectrum_peak_level(&s, i));
@@ -57,13 +58,17 @@ static void test_key_assignments(void)
 	for (unsigned action = 0; action < SPECTRUM_KEY_COUNT; action++) {
 		CHECK(spectrum_adjust(&s, SPECTRUM_HASH_KEY, (int32_t)action, 20));
 		CHECK(spectrum_adjust(&s, SPECTRUM_STAR_KEY, (int32_t)action, 20));
-		CHECK(s.hash_key == action && s.star_key == action);
+		CHECK(spectrum_adjust(&s, SPECTRUM_SK1_KEY, (int32_t)action, 20));
+		CHECK(spectrum_adjust(&s, SPECTRUM_SK2_KEY, (int32_t)action, 20));
+		CHECK(s.hash_key == action && s.star_key == action && s.sk1_key == action && s.sk2_key == action);
 		CHECK(s.audio_open && s.listening && s.due_ms == 20 && spectrum_receiver_hz(&s) == 446000000);
 		CHECK(spectrum_level_dbm(spectrum_peak_level(&s, 64)) == -55);
 	}
 	spectrum_t before = s;
 	CHECK(!spectrum_adjust(&s, SPECTRUM_HASH_KEY, SPECTRUM_KEY_COUNT, 20));
 	CHECK(!spectrum_adjust(&s, SPECTRUM_STAR_KEY, -1, 20));
+	CHECK(!spectrum_adjust(&s, SPECTRUM_SK1_KEY, SPECTRUM_KEY_COUNT, 20));
+	CHECK(!spectrum_adjust(&s, SPECTRUM_SK2_KEY, -1, 20));
 	CHECK(memcmp(&s, &before, sizeof s) == 0);
 	CHECK(spectrum_adjust(&s, SPECTRUM_HASH_KEY, SPECTRUM_KEY_FILTER, 20));
 	CHECK(spectrum_adjust(&s, SPECTRUM_STAR_KEY, SPECTRUM_KEY_AUTO_PEAK, 20));
@@ -72,6 +77,7 @@ static void test_key_assignments(void)
 	CHECK(spectrum_adjust(&s, SPECTRUM_FILTER, 1, 50));
 	CHECK(spectrum_recenter(&s, 145062500, 136000000, 174000000, 60));
 	CHECK(s.hash_key == SPECTRUM_KEY_FILTER && s.star_key == SPECTRUM_KEY_AUTO_PEAK);
+	CHECK(s.sk1_key == SPECTRUM_KEY_SQL_DOWN && s.sk2_key == SPECTRUM_KEY_SQL_DOWN);
 }
 
 static void test_key_storage(void)
@@ -242,7 +248,7 @@ int main(void)
 	test_key_storage();
 	test_edge_pan();
 	test_center_tuner();
-	_Static_assert(sizeof(spectrum_t) <= 824, "recent peaks must stay within their RAM budget");
+	_Static_assert(sizeof(spectrum_t) <= 828, "recent peaks and four shortcuts must stay within their RAM budget");
 	CHECK(spectrum_level_dbm(SPECTRUM_EMPTY) == INT16_MIN);
 	CHECK(spectrum_level_dbm(0) == -160 && spectrum_level_dbm(160) == 0);
 	spectrum_t s = { 0 };

@@ -112,6 +112,8 @@ static inline uint32_t input_inj_scan(input_inj_state_t *s, uint32_t now)
 }
 
 void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t keymap_len, uint32_t now_ms);
+// Override the first two physical side keys in a copy of the ordinary map. Neither sends monitor edges.
+void input_spectrum_keymap(keymap_entry_t *map, uint8_t len, const uint8_t *side_keys, uint8_t count);
 // One scan: raw key mask and encoder detents since the last call
 // Gesture timing in ms (0 = the defaults); keys held now keep their LONG / REPEAT state
 void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repeat_ms);

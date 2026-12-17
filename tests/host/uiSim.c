@@ -5,7 +5,7 @@
 //
 //   uiSim [--geom 160x120i5|160x128|128x64|240x320|WxH[iN|m]] [--map K|M|V|F|P] [--scale N] [--out FILE.png]
 //         [--script "ok 4 down ok expect:zone=1"]
-//   uiSim --gallery DIR [--geom G] [--dual-back-select]
+//   uiSim --gallery DIR [--geom G] [--dual-back-select] [--spectrum-side-keys]
 //                            every screen at the selected display class, or all classes, plus contact sheets
 //                            in DIR/sheets. A color page is drawn again in each highlight color UI_GALLERY_COLORS
 //                            names (space separated, sim_color_find: "red yellow light_blue"), as
@@ -50,6 +50,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "spectrum_captured", "ok 6 up ok spectrumrx:56,-55" },
 	{ "spectrum_edit", "ok 6 0 4 3 8 2 5" },
 	{ "spectrum_settings", "ok 6 0 ok" },
+	{ "spectrum_side_keys", "spectrumkeys ok 6 0 ok up up up" },
 	{ "spectrum_shortcuts", "ok 6 0 ok up up" },
 	{ "spectrum_display_settings", "ok 6 0 ok up up up up" },
 	{ "spectrum_tuner_header", "ok 6 0 ok up up up up ok back spectrumrx:56,-55" },
@@ -717,6 +718,10 @@ int main(int argc, char **argv)
 			sim_dual_back_select(true);
 			continue;
 		}
+		if (strcmp(a, "--spectrum-side-keys") == 0) {
+			sim_spectrum_side_keys(true);
+			continue;
+		}
 		if (strcmp(a, "--sheets") == 0 && v != NULL)
 			return run_sheets(v, i + 2 < argc ? argv[i + 2] : NULL);
 		if (strcmp(a, "--ellipsis") == 0)
@@ -751,7 +756,7 @@ int main(int argc, char **argv)
 			i++;
 		} else {
 			fprintf(stderr, "usage: uiSim [--geom G] [--map K|M|V|F] [--script S] [--out F.png] [--scale N] | "
-				"--gallery DIR [--geom G] [--dual-back-select] | --sheets DIR [GEOM]\n");
+				"--gallery DIR [--geom G] [--dual-back-select] [--spectrum-side-keys] | --sheets DIR [GEOM]\n");
 			return 2;
 		}
 	}

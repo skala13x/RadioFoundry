@@ -497,6 +497,11 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 No **Power level** key and no emergency key by default. Give them to P1 or P2 in Settings > Keys (emergency on a
 hold), or change the power with **\***, **1**.
 
+In **Spectrum analyzer**, SK1 and SK2 have their own assignments in **Spectrum Settings**. Defaults are
+**SK1 — SQL up**, **SK2 — SQL down**, **\* — Center tuner** and **# — Bandwidth**. Press **OK** on a key's row
+to choose another analyzer action. The side keys return to their ordinary assignments after leaving the analyzer.
+See [Spectrum analyzer](12-scan.md#spectrum-analyzer) for the actions and how assignments are saved.
+
 ### DM-32UV power levels
 
 Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on

@@ -123,6 +123,8 @@ typedef struct {
 	const uint8_t *side_keys;
 	const char *const *side_key_names;
 	uint8_t side_key_count;
+	// Spectrum gives the first two side keys their own assignments, ahead of their ordinary functions.
+	bool spectrum_side_keys;
 	// Keys the menus need that are also programmable on Home (arrows printed P1, P2): their press and long press do
 	// the user's function on Home and stay the key map's elsewhere. Roles after the side keys (side_key_count + i),
 	// up to KEYASSIGN_HOME_KEYS, and side + home keys up to KEYASSIGN_ROLES. home_key_names as printed on the radio

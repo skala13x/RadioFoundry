@@ -7,8 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
+#define board board_as_declared
+#include "board.h"
+#undef board
 #include "storage/storage.h"
 #include "settings/settings.h"
+#include "radio/spectrum.h"
 #include "sim/sim_flash.h"
 
 static int failures;
@@ -31,7 +35,7 @@ static const hal_flash_map_t map = {
 static bool range_foreign(void);
 static bool range_claim(void);
 static const hal_flash_range_t range = { .foreign = range_foreign, .claim = range_claim };
-const board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5 };
+board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5 };
 
 static void boot(void)
 {
@@ -1150,6 +1154,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, spectrum_squelch_dbm), 434 },
 		{ offsetof(settings_t, spectrum_peak_immediate), 433 },
 		{ offsetof(settings_t, spectrum_display), 436 },
+		{ offsetof(settings_t, spectrum_side_keys), 437 },
 	};
 	CHECK(sizeof(settings_t) == 440);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
@@ -1469,6 +1474,49 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+static void test_settings_spectrum_side_keys(void)
+{
+	board.spectrum_side_keys = true;
+	settings_t old, s;
+	settings_defaults(&s);
+	CHECK(s.spectrum_keys == 0 && s.spectrum_side_keys == SPECTRUM_SIDE_KEYS_DEFAULT);
+	for (unsigned size = 436; size <= 440; size += 4) {
+		for (unsigned custom = 0; custom < 2; custom++) {
+			sim_flash_create(FLASH_SIZE, &map);
+			settings_defaults(&old);
+			old.spectrum_keys = custom ? 0x0b : 0x34;
+			old.spectrum_side_keys = 0; // an older record's tail padding
+			old.spectrum_squelch_dbm = -75;
+			old.spectrum_center_hz = 145062500;
+			put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), size - SETTINGS_PAGE_BYTES,
+				   (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+			put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+			boot();
+			settings_read(&s);
+			CHECK(s.spectrum_keys == (custom ? 0x0b : 0));
+			CHECK(s.spectrum_side_keys == SPECTRUM_SIDE_KEYS_DEFAULT);
+			CHECK(s.spectrum_squelch_dbm == -75 && s.spectrum_center_hz == 145062500);
+			CHECK(settings_flush());
+			boot();
+			settings_read(&s);
+			CHECK(s.spectrum_keys == (custom ? 0x0b : 0) && s.spectrum_side_keys == SPECTRUM_SIDE_KEYS_DEFAULT);
+			// A deliberate return to the old pair stays saved once the side-key marker exists.
+			settings_t *st = settings_begin();
+			st->spectrum_keys = 0x34;
+			st->spectrum_side_keys = SPECTRUM_SIDE_KEYS_MARKER |
+				spectrum_keys_pack(SPECTRUM_KEY_FILTER, SPECTRUM_KEY_AUTO_PEAK);
+			settings_end(1);
+			CHECK(settings_flush());
+			boot();
+			settings_read(&s);
+			CHECK(s.spectrum_keys == 0x34 && s.spectrum_side_keys == (SPECTRUM_SIDE_KEYS_MARKER | 0x0a));
+		}
+	}
+	board.spectrum_side_keys = false;
+	settings_defaults(&s);
+	CHECK(s.spectrum_keys == 0x34);
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1490,6 +1538,7 @@ int main(void)
 	test_settings_pages();
 	test_settings_gateway_upgrade();
 	test_settings_spectrum_upgrade();
+	test_settings_spectrum_side_keys();
 	test_settings_power_levels();
 	test_settings_bad_records();
 	test_settings_worn_sector();

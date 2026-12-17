@@ -544,6 +544,12 @@ actions, as does Home with dual watch off. Stop the watch with Quick settings, t
 menu. The shared behavior is specified in [ui.md](ui.md).
 P1/P2 retain Previous/Next zone on the selected pane, including when SK2 has been assigned another function.
 
+The fork also enables `board.spectrum_side_keys`. In the [spectrum analyzer](spectrum.md), SK1 and SK2 have
+independent action assignments in Spectrum Settings, before the `* key` and `# key` rows. Defaults are SK1 SQL up,
+SK2 SQL down, `*` Center tuner and `#` Bandwidth. These physical keys override their ordinary Monitor / A/B or user
+assignments while the analyzer is open. Host tests cover the overlay, migration, persistence and UI controls;
+these additions are untested on the radio.
+
 ### 6.2 Side keys and PTT
 
 | Key | Read |

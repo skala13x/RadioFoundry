@@ -3622,15 +3622,15 @@ msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
 msgstr "Diagnostics"
 
-#: core/ui/ui_menus.c core/ui/ui_rooms.c
-msgctxt "WX_TITLE"
-msgid "Rooms"
-msgstr "Salons"
-
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SPECTRUM"
 msgid "Spectrum analyzer"
 msgstr "Analyseur de spectre"
+
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "Salons"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"

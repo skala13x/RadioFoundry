@@ -9,7 +9,8 @@
 #include "radio/radio_bands.h"
 
 enum { FIELD_CENTER, FIELD_SQUELCH, FIELD_STEP, FIELD_BANDWIDTH, FIELD_DWELL, FIELD_FILTER, FIELD_AUTO,
-	FIELD_CENTER_TUNER, FIELD_HEADER, FIELD_SHOW_SQUELCH, FIELD_STAR_KEY, FIELD_HASH_KEY, FIELD_COUNT };
+	FIELD_CENTER_TUNER, FIELD_HEADER, FIELD_SHOW_SQUELCH, FIELD_SK1_KEY, FIELD_SK2_KEY,
+	FIELD_STAR_KEY, FIELD_HASH_KEY, FIELD_COUNT };
 enum { FIELD_SQL_UP = FIELD_COUNT, FIELD_SQL_DOWN }; // shortcut actions only, not settings rows
 static uint8_t selected, length;
 static bool editing, stepping;
@@ -69,6 +70,13 @@ static unsigned shortcut_field(uint8_t action)
 	return fields[action < SPECTRUM_KEY_COUNT ? action : SPECTRUM_KEY_BANDWIDTH];
 }
 
+static uint8_t shortcut_value(unsigned field)
+{
+	const spectrum_view_t *s = &ui_view()->spectrum;
+	return field == FIELD_SK1_KEY ? s->sk1_key : field == FIELD_SK2_KEY ? s->sk2_key :
+		field == FIELD_STAR_KEY ? s->star_key : s->hash_key;
+}
+
 static const char *choice_name(unsigned field)
 {
 	if (field == FIELD_BANDWIDTH) return TR(SPECTRUM_ROW_BANDWIDTH, "Bandwidth");
@@ -113,8 +121,8 @@ static void value_text(sbuf_t *b, unsigned field)
 	} else if (field == FIELD_SHOW_SQUELCH) {
 		sb_str(b, (ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HIDE_SQUELCH) ?
 			TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
-	} else if (field == FIELD_HASH_KEY || field == FIELD_STAR_KEY) {
-		sb_str(b, choice_name(shortcut_field(field == FIELD_HASH_KEY ? s->hash_key : s->star_key)));
+	} else if (field >= FIELD_SK1_KEY && field <= FIELD_HASH_KEY) {
+		sb_str(b, choice_name(shortcut_field(shortcut_value(field))));
 	} else {
 		sb_i32(b, spin ? stepped_value : s->squelch_dbm);
 	}
@@ -432,6 +440,9 @@ static bool spectrum_key(const input_event_t *ev)
 		change_choice(shortcut_field(ui_view()->spectrum.hash_key), true);
 	} else if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
 		change_choice(shortcut_field(ui_view()->spectrum.star_key), true);
+	} else if (board.spectrum_side_keys && ev->gesture == GESTURE_PRESS &&
+		   (ev->action == ACT_SPECTRUM_SK1 || ev->action == ACT_SPECTRUM_SK2)) {
+		change_choice(shortcut_field(shortcut_value(ev->action == ACT_SPECTRUM_SK1 ? FIELD_SK1_KEY : FIELD_SK2_KEY)), true);
 	} else {
 		return false;
 	}
@@ -439,8 +450,16 @@ static bool spectrum_key(const input_event_t *ev)
 	return true;
 }
 
-static uint16_t settings_count(void) { return FIELD_COUNT - 1u + !(board.caps & CAP_KEYPAD); }
-static unsigned settings_field(uint16_t i) { return i + ((board.caps & CAP_KEYPAD) != 0); }
+static uint16_t settings_count(void)
+{
+	return FIELD_COUNT - 1u + !(board.caps & CAP_KEYPAD) - (board.spectrum_side_keys ? 0u : 2u);
+}
+
+static unsigned settings_field(uint16_t i)
+{
+	unsigned field = i + ((board.caps & CAP_KEYPAD) != 0);
+	return !board.spectrum_side_keys && field >= FIELD_SK1_KEY ? field + 2u : field;
+}
 
 static void settings_item(uint16_t i, ui_item_t *it)
 {
@@ -450,10 +469,13 @@ static void settings_item(uint16_t i, ui_item_t *it)
 		TRN(SPECTRUM_ROW_FILTER, "Filter"), TRN(SPECTRUM_ROW_AUTO_PEAK, "Auto peak"),
 		TRN(SPECTRUM_ROW_CENTER_TUNER, "Center tuner"),
 		TRN(SPECTRUM_ROW_HEADER, "Show header"), TRN(SPECTRUM_ROW_SHOW_SQUELCH, "Show squelch"),
+		TR_NONE, TR_NONE,
 		TRN(SPECTRUM_ROW_STAR_KEY, "* key"), TRN(SPECTRUM_ROW_HASH_KEY, "# key") };
 	if (i >= settings_count()) return;
 	unsigned field = settings_field(i);
-	str_copy(it->label, sizeof it->label, tr(labels[field]));
+	if (field == FIELD_SK1_KEY || field == FIELD_SK2_KEY)
+		str_copy(it->label, sizeof it->label, board.side_key_names[field - FIELD_SK1_KEY]);
+	else str_copy(it->label, sizeof it->label, tr(labels[field]));
 	if (editing && selected == field)
 		it->flags |= UI_ITEM_EDIT;
 	sbuf_t b;
@@ -470,7 +492,6 @@ static void settings_select(uint16_t i, bool hold)
 {
 	if (hold || i >= settings_count()) return;
 	unsigned field = settings_field(i);
-	const spectrum_view_t *s = &ui_view()->spectrum;
 	if (field == FIELD_HEADER || field == FIELD_SHOW_SQUELCH) {
 		uint8_t display = (uint8_t)ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY);
 		if (field == FIELD_HEADER)
@@ -478,9 +499,9 @@ static void settings_select(uint16_t i, bool hold)
 				(((display & UI_SPECTRUM_HEADER_MASK) + 1u) % 3u));
 		else display ^= UI_SPECTRUM_HIDE_SQUELCH;
 		ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, display);
-	} else if (field == FIELD_HASH_KEY || field == FIELD_STAR_KEY) {
-		ui_svc_spectrum(field == FIELD_HASH_KEY ? SPECTRUM_HASH_KEY : SPECTRUM_STAR_KEY,
-			((field == FIELD_HASH_KEY ? s->hash_key : s->star_key) + 1u) % SPECTRUM_KEY_COUNT);
+	} else if (field >= FIELD_SK1_KEY && field <= FIELD_HASH_KEY) {
+		static const uint8_t commands[] = { SPECTRUM_SK1_KEY, SPECTRUM_SK2_KEY, SPECTRUM_STAR_KEY, SPECTRUM_HASH_KEY };
+		ui_svc_spectrum(commands[field - FIELD_SK1_KEY], (shortcut_value(field) + 1u) % SPECTRUM_KEY_COUNT);
 	} else if (field == FIELD_BANDWIDTH || field == FIELD_AUTO || field == FIELD_FILTER || field == FIELD_CENTER_TUNER) {
 		change_choice(field, false);
 	} else {

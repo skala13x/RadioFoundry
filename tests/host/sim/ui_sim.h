@@ -71,6 +71,8 @@ void sim_worst(bool on);
 void sim_lock_on_back(bool on);
 // Dual-watch Back selects A/B and its hold toggles VFO (board.dual_back_select); sim_reset leaves it.
 void sim_dual_back_select(bool on);
+// Analyzer assignments on the first two side keys; sim_reset leaves this board option set.
+void sim_spectrum_side_keys(bool on);
 // Simulate reassigning the dedicated A/B key; sim_reset leaves this availability setting.
 void sim_ab_key_available(bool on);
 // No key lock (board.no_key_lock, a mobile), until set back; sim_reset leaves it

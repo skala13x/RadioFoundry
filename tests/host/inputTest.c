@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "input/input_engine.h"
+#include "config.h"
 
 static int failures;
 static int checks;
@@ -343,8 +344,47 @@ static void test_inject_late_scans(void)
 	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 2);
 }
 
+#if CONFIG_SPECTRUM
+static void test_spectrum_side_keys(void)
+{
+	keymap_entry_t map[sizeof keymap / sizeof keymap[0]];
+	static const uint8_t side[] = { K_MON, K_SIDE };
+	memcpy(map, keymap, sizeof map);
+	// Even a reassigned key is taken by its physical position, before forwarding monitor or other actions.
+	map[4].short_action = ACT_SCAN;
+	input_spectrum_keymap(map, sizeof map / sizeof map[0], side, 2);
+	reset(0);
+	e.keymap = map;
+	keys = 1u << K_MON;
+	run(80, 0);
+	CHECK(nev == 0);
+	keys = 0;
+	run(40, 0);
+	CHECK(nev == 1 && count(ACT_SPECTRUM_SK1, GESTURE_PRESS) == 1);
+	keys = 1u << K_SIDE;
+	run(80, 0);
+	keys = 0;
+	run(40, 0);
+	CHECK(nev == 2 && count(ACT_SPECTRUM_SK2, GESTURE_PRESS) == 1);
+	keys = 1u << K_MON;
+	run(1000, 0);
+	keys = 0;
+	run(40, 0);
+	CHECK(nev == 2); // holds never fall through to the ordinary long action
+	e.keymap = keymap;
+	keys = 1u << K_MON;
+	run(80, 0);
+	keys = 0;
+	run(40, 0);
+	CHECK(count(ACT_MONITOR, GESTURE_DOWN) == 1 && count(ACT_MONITOR, GESTURE_UP) == 1);
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_SPECTRUM
+	test_spectrum_side_keys();
+#endif
 	test_press();
 	test_bounce();
 	test_long();
