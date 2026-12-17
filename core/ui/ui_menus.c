@@ -6610,7 +6610,7 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Fixed tools keep shortcuts 1-9 across builds. Spectrum takes 0; a waiting received zone uses Context then,
 // otherwise 0. Missing diagnostics skips 7, and missing satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ROOMS, T_SPECTRUM, T_ZONE_OFFER, T_COUNT };
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_SPECTRUM, T_ROOMS, T_ZONE_OFFER, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -6631,7 +6631,7 @@ static uint16_t tools_count(void)
 	for (uint16_t i = 0; i < T_COUNT; i++) {
 		if (tool_shown(i)) {
 			n++;
-			if (i < T_ROOMS)
+			if (i <= T_SATELLITE)
 				last = (uint16_t)(i + 1u);
 		}
 	}
@@ -6675,14 +6675,14 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(WX_TITLE, "Rooms"),
-					 TRN(TOOLS_ROW_SPECTRUM, "Spectrum analyzer"),
+					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SPECTRUM, "Spectrum analyzer"),
+					 TRN(WX_TITLE, "Rooms"),
 					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	uint16_t num = i < T_ROOMS ? (uint16_t)(i + 1u) : 0u;
+	uint16_t num = i <= T_SATELLITE ? (uint16_t)(i + 1u) : 0u;
 	if (i == T_SPECTRUM || (i == T_ROOMS && !CONFIG_SPECTRUM))
 		num = 10u;
 #if CONFIG_ZONE_SHARE

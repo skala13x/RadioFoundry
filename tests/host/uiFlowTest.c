@@ -60,8 +60,13 @@ typedef struct {
 #define SPECTRUM_FREE "ok 6 0 ok up up up up up ok back "
 #define SPECTRUM_BANDWIDTH_KEY "ok 6 0 ok up ok ok back "
 #define SPECTRUM_CENTER_KEY "ok 6 0 ok up up ok ok ok ok back "
-#define SPECTRUM_PANEL "ok down down down down down ok up ok "
-#define SPECTRUM_FEW "ok down down down down down down ok up ok "
+#if CONFIG_YSF
+#define SPECTRUM_TOOL_ROW "up up "	// Rooms follows Spectrum
+#else
+#define SPECTRUM_TOOL_ROW "up "
+#endif
+#define SPECTRUM_PANEL "ok down down down down down ok " SPECTRUM_TOOL_ROW "ok "
+#define SPECTRUM_FEW "ok down down down down down down ok " SPECTRUM_TOOL_ROW "ok "
 
 static const flow_t flows[] = {
 #if CONFIG_SPECTRUM
@@ -83,12 +88,14 @@ static const flow_t flows[] = {
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 2, false },
 	{ "Spectrum display choices survive reopening", "ok 6 0 ok up up up ok up ok back back", "0",
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 1, false },
-	{ "Spectrum tool label has no embedded number", "", "ok 6 up", "screen=tools focus=Spectrum_analyzer", 3, false },
+	{ "Spectrum tool label has no embedded number", "", "ok 6 " SPECTRUM_TOOL_ROW,
+	  "screen=tools focus=Spectrum_analyzer", 3 + CONFIG_YSF, false },
 	{ "Spectrum opens with the tenth tool shortcut", "", "ok 6 0",
 	  "screen=spectrum spec_active=1 shows=453.62500 hides=Sweeping hides=Squelch", 3, false },
 	{ "Spectrum fresh defaults", "", "ok 6 0",
 	  "screen=spectrum spec_squelch=-60 spec_bins=97 spec_dwell=10 spec_narrow=0 spec_auto=1 spec_center_tuner=1 spec_header=0 spec_hash_key=4 spec_star_key=5", 3, false },
-	{ "Spectrum opens from Tools", "", "ok 6 up ok", "screen=spectrum shows=453.62500", 4, false },
+	{ "Spectrum opens from Tools", "", "ok 6 " SPECTRUM_TOOL_ROW "ok",
+	  "screen=spectrum shows=453.62500", 4 + CONFIG_YSF, false },
 	{ "Spectrum OK opens its settings without stopping reception", "ok 6 0", "ok",
 	  "screen=spectrum-settings spec_active=1 focus=Squelch count=11", 1, false },
 	{ "Spectrum assigned # cycles bandwidth to 129 points", SPECTRUM_BANDWIDTH_KEY, "ctx",
@@ -378,7 +385,8 @@ static const flow_t flows[] = {
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Refresh shows=Node hides=DG-ID", 2, false },
 #if CONFIG_SPECTRUM
 	{ "T YSF: Spectrum keeps 0 in Tools", "dlmode:ysf", "ok 6 0", "screen=spectrum", 3, false },
-	{ "T YSF: Rooms opens beside Spectrum", "dlmode:ysf", "ok 6 up up ok", "screen=rooms shows=Node", 5, false },
+	{ "T YSF: Spectrum opens before Rooms", "dlmode:ysf", "ok 6 up up ok", "screen=spectrum", 5, false },
+	{ "T YSF: Rooms opens after Spectrum", "dlmode:ysf", "ok 6 up ok", "screen=rooms shows=Node", 4, false },
 #else
 	{ "T YSF: 0 in Tools is Rooms", "dlmode:ysf", "ok 6 0", "screen=rooms shows=Node", 3, false },
 #endif

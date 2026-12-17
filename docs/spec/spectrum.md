@@ -96,9 +96,10 @@ point-count changes clear it.
 
 ## UI
 
-Spectrum analyzer keeps the ordinary dim `0` shortcut in Tools. With YSF, Rooms appears just before it and
-opens by selecting its row; without Spectrum, Rooms uses `0` while no received-zone offer waits. The temporary received-zone entry
-follows it, using Context (`#`) even after its banner is hidden. Without Spectrum it retains `0`.
+Spectrum analyzer keeps the ordinary dim `0` shortcut in Tools. With YSF, Rooms appears immediately below Spectrum
+analyzer and opens by selecting its row; without Spectrum, Rooms uses `0` while no received-zone offer waits. The
+temporary received-zone entry follows both, using Context (`#`) even after its banner is hidden. Without Spectrum
+the received-zone entry retains `0`.
 
 The main screen keeps center at the left and the read-only tuner in a dim color at the right, followed by an information row,
 the full-width graph and endpoints. Show header: Tuner always hides the right-hand frequency: the information row

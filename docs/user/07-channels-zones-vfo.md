@@ -454,8 +454,8 @@ squelch and the group (when a contact has that group; else group 1).
 
 ### YSF in the VFO
 
-Open **Rooms** from **Tools** to choose a room. When Spectrum is included, **0** opens Spectrum and you
-select the Rooms row with the arrow keys, then press OK.
+Open **Rooms** from **Tools** to choose a room. When Spectrum is included, **Rooms** appears immediately below
+**Spectrum analyzer**. Press **0** to open Spectrum, or select **Rooms** with the arrow keys, then press **OK**.
 
 On a radio that runs YSF, YSF is one of the VFO's modes, after NXDN ("VFO: YSF"). It is YSF
 digital voice (C4FM, 12.5 kHz), DN through the radio's DMR voice codec and VW (full rate) through RadioFoundry's own. Other YSF radios, repeaters
