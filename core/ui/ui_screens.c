@@ -12,6 +12,7 @@
 #include "ui_svc_aprs.h"
 #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
 #include "config.h"
+#include "radio/tones.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -314,6 +315,12 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 }
 #endif
 
+// The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
+static bool squelch_held_open(const radio_view_t *v)
+{
+	return v->monitor && v->ch.mode == RADIO_MODE_FM;
+}
+
 // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
 // A titled screen (prefix and / or name) on a display under UI_TALL_PX high merges its title into the strip
 // (wireframes 160x128 and 128x64): the pill shows only while not idle, the signal bars and the battery give way to the
@@ -419,7 +426,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
 	// beside the mode
-	if (st == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR)
+	if (st == RS_IDLE && squelch_held_open(v))
 		st = RS_RX;
 #if CONFIG_DUAL_WATCH
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
@@ -491,8 +498,14 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
 		int bw = bh * 2;
 		if (!s->no_battery) {
+			// Charging: a longer battery, so the bolt through it leaves the level readable on both sides
+			if (RFOUNDRY_CHARGE && s->charging)
+				bw = bh * 5 / 2;
 			rx -= bw + 2;
-			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
+			if (RFOUNDRY_CHARGE && s->charging)
+				gfx_icon_battery_charging(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc, sbg);
+			else
+				gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
@@ -507,7 +520,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			bars = dbm < 0 ? rssi_bars(dbm) : 0;
 		}
 #endif
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, bars, sfg, filled ? ui_col.idle : ui_col.line);
+		// High contrast has no gray for the unlit bars: they would look lit or vanish. A line under the bars keeps the
+		// icon visible with no signal
+		bool base = CONFIG_UI_COLOR && ui_theme == UI_THEME_HIGH_CONTRAST && gfx_bpp() != 1;
+		color_t unlit = base ? sfg : filled ? ui_col.idle : ui_col.line;	// sfg: not drawn
+		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, bars, sfg, unlit);
+		if (base)
+			gfx_hline(rx, ty + f->ascent, (sw + 1) / 4 * 4 - 1, sfg);
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);
@@ -1373,8 +1392,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 				sb_chr(&b, 'T');
 			sb_tone(&b, &v->ch.tx_tone);
 		}
-		bool differ = v->ch.rx_tone.type != v->ch.tx_tone.type || v->ch.rx_tone.value != v->ch.tx_tone.value;
-		if (v->ch.rx_tone.type != TONE_NONE && differ) {
+		if (v->ch.rx_tone.type != TONE_NONE && !tones_same(&v->ch.rx_tone, &v->ch.tx_tone)) {
 			if (v->ch.tx_tone.type != TONE_NONE)
 				sb_chr(&b, ' ');
 			sb_chr(&b, 'R');
@@ -1414,6 +1432,23 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
 		else
 			gfx_fill(x + i * pitch, y, pitch - 1, h, ui_col.line);
 	}
+}
+
+// The signal line: the meter, then the reading right-aligned in a fixed field as wide as the widest the meter shows
+// (-120 dBm), so the bar keeps its length when the reading crosses from two digits to three (-99 to -100)
+static void draw_signal_line(const font_t *f, int y, int w, int16_t dbm)
+{
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_i32(&b, dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(f, buf);
+	int field = gfx_text_width(f, "-120 dBm");
+	if (field < tw)
+		field = tw;
+	gfx_text(f, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + f->h / 4, w - field - f->w, f->h / 2, dbm);
 }
 
 // A hardware option the radio still needs from a person (board_hwopt_pending, hal_hwopt.h): what to do, on the home
@@ -1737,9 +1772,15 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 	sb_str(b, TEXT_ALT_CLOSE);
 }
 
+static void sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);
+
 // The caller as the big line: the contact name, else the ID
 static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 {
+	if (c->src == 0) {	// a trunked call whose talker hasn't been read yet
+		sb_call_dst(b, c);
+		return;
+	}
 	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src))
 		return;
 	if (c->src_name[0] != '\0')
@@ -2027,8 +2068,11 @@ static void draw_t3_other(const radio_view_t *v, int y)
 }
 #endif
 
+static void row_text(const font_t *f, int x, int y, int w, const char *label, const char *value, color_t fg,
+	color_t vfg, bool preview);
+
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
-// one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
+// one line where the age gives way first, then the name: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s"
 static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
@@ -2059,13 +2103,8 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
 		return;
 	}
-	// One line: where and when on the right as the longest form that leaves the name 6 characters, the name before it
-	y += (ui_layout.activity_h - sm->h) / 2;
-	gfx_text_fit(sm, where, w - 7 * sm->w, fit, sizeof fit);
-	int ww = gfx_text_width(sm, fit);
-	gfx_text(sm, w - ww, y, fit, ui_col.dim);
-	gfx_text_fit(sm, who, w - ww - sm->w, fit, sizeof fit);
-	gfx_text(sm, 0, y, fit, ui_col.fg);
+	// One line: the name, then where and when in the longest form that leaves the name whole
+	row_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, w, who, where, ui_col.fg, ui_col.dim, false);
 }
 
 #if CONFIG_YSF
@@ -2247,19 +2286,21 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	if (d->call.emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
 	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
-	if (d->alias[0] != '\0' && s->alias_show) {
-		// The talker alias in quotes, on two lines when it needs them and they fit above the signal line
+	// The talkgroup and signal lines always stay; the position, then the talker alias, take the lines left
+	int left = (L->hint_y - y) / L->small->h - 2, room = left - (d->call.gps_valid ? 1 : 0);
+	if (d->alias[0] != '\0' && s->alias_show && room >= 1) {
+		// The talker alias in quotes, on two lines when it needs them and they fit
 		char lines[2][64];
 		sb_init(&b, buf, sizeof buf);
 		sb_chr(&b, '"');
 		sb_str(&b, d->alias);
 		sb_chr(&b, '"');
-		int room = (L->hint_y - y) / L->small->h - 2;	// the talkgroup and signal lines stay
 		int n = wrap_lines(L->small, buf, w, room >= 2 ? 2 : 1, lines, false);
 		for (int i = 0; i < n; i++)
 			y = call_line(L->small, y, lines[i], ui_col.fg);
+		left -= n;
 	}
-	if (d->call.gps_valid) {	// the caller's ETSI GPS Info: how far and which way, else where
+	if (d->call.gps_valid && left >= 1) {	// the caller's ETSI GPS Info: how far and which way, else where
 		sb_init(&b, buf, sizeof buf);
 		if (d->call.gps_range) {
 			sb_range(&b, d->call.gps_dist_m, d->call.gps_bearing);
@@ -2284,12 +2325,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	if (y + L->small->h <= L->hint_y) {
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
-		sb_init(&b, buf, sizeof buf);
-		sb_i32(&b, dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(L->small, buf);
-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
+		draw_signal_line(L->small, y, w, dbm);
 	}
 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
@@ -2435,7 +2471,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	sb_init(&b, buf, sizeof buf);
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
-	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
+	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
 #if CONFIG_SYNTH_LOCK
 	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
 		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
@@ -2453,11 +2489,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+		draw_signal_line(big, y, w, v->rssi_dbm);
 		if (!two)
 			break;
 #if CONFIG_AIR
@@ -2466,7 +2498,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		gfx_text(sm, 0, y2, squelch_held_open(v) ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
 			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
 		break;
 	}
@@ -2569,7 +2601,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
-		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
+		bool mon = squelch_held_open(v) && L->activity_h >= 2 * sm->h;
 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.dim);
@@ -2645,13 +2677,15 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	char form[48];
 	sb_init(&b, buf, sizeof buf);
 	bool tx = v->state == RS_TX && v->vfo;
-	if (v->vfo)
+	if (s->entry)
+		home_entry_text(s, buf, sizeof buf);	// the digits so far, as the standard layout shows them
+	else if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
 		sb_str(&b, v->ch.name);
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
-	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
+	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_DMR
@@ -4006,21 +4040,27 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		}
 		if (!editing && (v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE)))
 			sb_str(&b, GLYPH_DOT);
-		const subtone_t *t = &v->ch.tx_tone;
-		bool same = v->ch.tx_tone.type == v->ch.rx_tone.type &&
-			(v->ch.tx_tone.type == TONE_NONE || v->ch.tx_tone.value == v->ch.rx_tone.value);
-		if (editing) {
-			t = &s->tone_edit;
-		} else if (!same && v->ch.tx_tone.type != TONE_NONE) {
-			sb_chr(&b, 'T');	// TX only, or TX and RX differ: the TX tone, marked
-		} else if (!same) {
-			sb_chr(&b, 'R');
-			t = &v->ch.rx_tone;
+		const subtone_t *tx = &v->ch.tx_tone, *rx = &v->ch.rx_tone;
+		if (editing || tones_same(tx, rx)) {
+			// The one tone: what the editor will apply, or both sides' own
+			const subtone_t *t = editing ? &s->tone_edit : tx;
+			if (t->type == TONE_NONE)
+				sb_str(&b, TR(VALUE_NONE, "None"));
+			else
+				sb_tone(&b, t);
+		} else {
+			// They differ: each side that has one, marked as on Home ("T100.0 R67.0"; the grid splits it in two)
+			if (tx->type != TONE_NONE) {
+				sb_chr(&b, 'T');
+				sb_tone(&b, tx);
+			}
+			if (rx->type != TONE_NONE) {
+				if (tx->type != TONE_NONE)
+					sb_chr(&b, ' ');
+				sb_chr(&b, 'R');
+				sb_tone(&b, rx);
+			}
 		}
-		if (t->type == TONE_NONE)
-			sb_str(&b, TR(VALUE_NONE, "None"));
-		else
-			sb_tone(&b, t);
 		return v->ch.mode == RADIO_MODE_FM;
 	}
 	case QT_MODE:
@@ -4040,7 +4080,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return v->vfo && CONFIG_VFO;
 	case QT_MONITOR:
 		sb_str(&b, v->monitor ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-		return feat(UI_FEAT_MONITOR_LATCH);
+		return feat(UI_FEAT_MONITOR_LATCH) && v->ch.mode == RADIO_MODE_FM;
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;
@@ -4187,7 +4227,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		int cx = i % 3, cy = i / 3;
 		int x0 = w * cx / 3, x1 = w * (cx + 1) / 3 - (cx == 2 ? 1 : 0);
 		int y0 = top + gh * cy / 3, y1 = top + gh * (cy + 1) / 3 - (cy == 2 ? 1 : 0);
-		char value[12], fit[12];	// label: "5" and the name's alternates
+		char value[16], fit[16];	// label: "5" and the name's alternates; value: "T100.0 R67.0" and a dot
 		bool ok = ui_quick_tile(i, v, s, label, sizeof label, value, sizeof value);
 		bool focus = i == s->quick_focus;
 		color_t fg = ok ? ui_col.fg : ui_col.line, bg = ui_col.bg;
@@ -4219,6 +4259,21 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		const font_t *tf = vf;	// a value too wide for the tile ("<D023N>") drops to the label font
 		if (gfx_text_width(tf, value) > x1 - x0 - 3)
 			tf = lf;
+		// Two values (Tone's TX and RX) too wide for one line: a line each, in the tiny font where the label font's
+		// two lines don't fit under the label
+		char *second = strchr(value, ' ');
+		int room = y1 - y0 - 1 - lf->h;
+		const font_t *f2 = room >= 2 * lf->h ? lf : L->tiny;
+		if (second != NULL && gfx_text_width(tf, value) > x1 - x0 - 3 && room >= 2 * f2->h) {
+			*second++ = 0;
+			int ly = y0 + 1 + lf->h + (room - 2 * f2->h) / 2;
+			for (const char *line = value; line != NULL; line = line == value ? second : NULL, ly += f2->h) {
+				gfx_text_fit(f2, line, x1 - x0 - 3, fit, sizeof fit);
+				gfx_text(f2, x0 + (x1 - x0 + 1 - gfx_text_width(f2, fit)) / 2, ly, fit, fg);
+			}
+			gfx_clip_off();
+			continue;
+		}
 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;
@@ -4258,7 +4313,7 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny != NULL ? L->tiny : L->small;	// small print: as many lines as fit
-	char buf[40];
+	char buf[64];	// a board line as long as the debug link gives it (cmd_get_diag)
 	sbuf_t b;
 	int y = 0;
 
@@ -4296,16 +4351,18 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	sb_str(&b, v->state == RS_RX ? " open" : v->state == RS_TX ? " TX" : " closed");
 	if (v->ch.rx_tone.type != TONE_NONE)
 		sb_str(&b, v->tone_ok ? " tone" : " -tone");
-	gfx_text(f, 0, y, buf, ui_col.fg);
-	y += f->h;
+	y = wrap_text(f, buf, y, y + 2 * f->h, true, ui_col.fg);
 
+	// A line wider than the screen goes on in the next row. One that doesn't fit whole starts the next page
+	const int y_end = gfx_height() - f->h;
 	diag_lines_per_page = 0;
-	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {
-		diag_lines_per_page++;
+	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= y_end; i++) {
 		if (!board.diag_line(i, buf, sizeof buf))
 			break;
-		gfx_text(f, 0, y, buf, ui_col.dim);
-		y += f->h;
+		if (diag_lines_per_page > 0 && wrap_text(f, buf, y, INT16_MAX, false, 0) > y_end)
+			break;
+		y = wrap_text(f, buf, y, y_end, true, ui_col.dim);
+		diag_lines_per_page++;
 	}
 	char named[32];
 	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),

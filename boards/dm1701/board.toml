@@ -37,6 +37,8 @@ release = "stable"
 # Italian is built without satellite tracking; Chinese also leaves out Spanish, NXDN and SNMP to make room
 # for Spectrum and YSF in the 720 KB app region. The maximal build covers satellite tracking with Spanish.
 [ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 173568
 extra = [
 	{ name = "italian", make = ["CONFIG_LANG_IT=y", "CONFIG_LANG_DEFAULT_IT=y", "CONFIG_SATELLITE_TLE=n"] },
 	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "LTO=1"] },
