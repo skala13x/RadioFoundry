@@ -312,7 +312,9 @@ been checked against another radio yet ([Radio reference](23-radios.md)).
 - The radio plays an encrypted call only when it has the matching key. Without the key the call shows as
   "Encrypted: not played". A call counts as encrypted only by its privacy setting or privacy header: a clear call
   through a repeater that sends reverse channel signaling plays normally.
-- On builds with AES-256 enabled, the radio can play a call when it receives the opening privacy header and has the matching AES key. AES transmissions repeat the message indicator during the call for receivers joining late.
+- On builds with AES-256 enabled, the radio plays a call with the matching AES key and opening privacy header.
+  If that header was missed, a channel configured for AES can acquire the repeated message indicator from the voice
+  bursts and start playing during the call. The first words may be missed while the receiver acquires the call.
 - Text messages and other data follow the key too. With an 8-bit key they are scrambled the same way, and the
   radio reads scrambled data sent with its key. Messages in the **ETSI short** format can't be scrambled, so they
   fail with an 8-bit key: use **ETSI** or **TMS** ([Messages](10-messages-and-signaling.md)). 16-bit basic privacy has no form for data, so with a 16-bit key

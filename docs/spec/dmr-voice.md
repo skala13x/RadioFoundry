@@ -28,7 +28,7 @@ A) beside the channel's (`cc`, `ts`), which PTT always uses.
 | Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, the talkgroup a one-shot target stands in for (section 2, item 0), or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it, nor does a pause that comes back to the channel: an FM APRS beacon or a roam probe (#2112). A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
 | Private (FLCO 3) | addressed to our ID (the channel's DMR ID override, else the radio's), or all call, or hear all |
 | Our own ID as source | not while we transmit. Through a repeater or as an SFR user, also not for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our call ended or was cut short (the repeater's echo of our call), unless the echo has already ended with its terminator. On plain simplex nothing echoes us, so the window does not apply: a hotspot's parrot can answer within 700 ms. Otherwise our ID is judged as any other call, so a parrot's playback of our call plays (#294). A terminator from our ID ends only the call with its LC, never another station's |
-| Encrypted | with the applicable privacy key; AES requires the opening PI header and a matching key (section 5) |
+| Encrypted | with the applicable privacy key; AES uses the opening PI header or repeated voice signaling on a provisioned AES channel (section 5) |
 
 A call that doesn't pass is shown as busy ("not played") while it lasts, and counts for polite channel access.
 
@@ -335,7 +335,20 @@ burst). A slot counter difference past the resume window (a counter that restart
 time decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns
 into minutes of LFSR steps. A late entry after the PI header is placed by the time since it, to the nearest burst with
 its index; a PI header is attached to a late entry only when that call's LC has the privacy option. A call whose PI
-header was missed has no MI and is not played until the next over (reading the MI from the late-entry field is #863).
+header was missed stays muted until the repeated voice signaling supplies a valid MI, as described below.
+
+On a provisioned AES channel, RX collects the three public MI words across a complete run of voice bursts A-F.
+Each word must have an unambiguous decode under the measured parity convention, and the assembled MI must pass
+its four-bit CRC. A missing or out-of-order burst discards the partial words; the next burst A starts again.
+The channel supplies its configured algorithm and key ID. A received PI header naming another algorithm or key
+does not fall back to the channel's key. Basic privacy never processes AES voice while the MI is unavailable.
+
+The decoded MI belongs to the following superframe. Burst F remains muted without an earlier MI, and the next
+voice burst starts playback at its own position using the existing crypt hook. Repeated signaling can refresh
+that position after a fade or a lost opening header. `pi_header` still means an actual PI header was heard;
+`pi_late` marks an MI acquired from voice signaling, and `rx_aes_late` counts acquisitions without a PI header.
+Dual watch holds a call once its voice LC is acquired, including while the receiver collects the MI. On one receiver,
+switching channels can still miss the beginning of a call; voice sent before acquisition cannot be recovered.
 
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).

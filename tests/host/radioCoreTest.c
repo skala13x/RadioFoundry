@@ -4841,7 +4841,10 @@ static void test_dmr_voice_features(void)
 	run(500);
 	CHECK(sim.air_count == first && dmr_data_last_event().kind == DMR_DATA_EV_SMS_BLOCKED);
 	first = sim.air_count;
-	tx_once();
+	req(RREQ_PTT, 1);
+	run(1800);	// enough voice for a late join, a complete MI, and the following superframe
+	req(RREQ_PTT, 0);
+	run(1000);
 	air_lc(first, &l);
 	CHECK(l.fid == 0x10 && l.svc == DMR_SVC_PRIVACY);
 	uint32_t mi1 = 0, mi2 = 0, mi3 = 0;
@@ -4858,10 +4861,31 @@ static void test_dmr_voice_features(void)
 	uint8_t rx_lc[9];
 	l.src = 9991234;
 	dmr_lc_pack(&l, rx_lc);
+	uint32_t aes_hz = sm.view.ch.rx_hz;
 	aud.feed = true;
-	for (unsigned short_alg = 0; short_alg < 2; short_alg++) {
-		burst_lc(rx_lc, 2, false);
-		run(60);
+	for (unsigned mode = 0; mode < (CONFIG_DUAL_WATCH ? 4u : 3u); mode++) {
+		bool missing_pi = mode >= 2;
+		if (missing_pi)
+			run(DMR_CALL_RESUME_MS + 100);
+#if CONFIG_DUAL_WATCH
+		if (mode == 3) {
+			// Dual watch was on the other channel when the sender's headers went by.
+			req(RREQ_ZONE_POS, 0);
+			hw.st.noise = 120;
+			hw.st.rssi_dbm = -120;
+			const radio_dual_ref_t pair[2] = { { false, 0, 3 }, { false, 0, 0 } };
+			radio_req_dual(pair, 0);
+			for (unsigned t = 0; t < 2000 && hw.rx_hz != aes_hz; t += 10)
+				run(10);
+			CHECK(hw.rx_hz == aes_hz && sm.view.scan == SCAN_DUAL);
+			hw.st.noise = 10;
+			hw.st.rssi_dbm = -75;
+		} else
+#endif
+		{
+			burst_lc(rx_lc, 2, false);
+			run(60);
+		}
 		dmr_call_stats_t rx0, rx1;
 		ambe_voice_stats_t voice0, voice1;
 		dmr_call_get_stats(&rx0);
@@ -4871,15 +4895,27 @@ static void test_dmr_voice_features(void)
 			const sim_air_t *a = &sim.air[i];
 			if (a->kind != DMR_BURST_PI_HEADER && a->kind != DMR_BURST_VOICE)
 				continue;
+			if (missing_pi && a->kind == DMR_BURST_PI_HEADER)
+				continue;
+			if (mode == 3 && rx_bursts < 2 && a->kind == DMR_BURST_VOICE) {
+				rx_bursts++;
+				continue;
+			}
 			dmr_burst_t b = { .kind = a->kind, .voice_index = a->voice_index, .sync = DMR_SYNC_MS,
 				.cc = 2, .crc_ok = true, .in_step = true, .len = a->len };
 			memcpy(b.payload, a->payload, a->len);
-			if (short_alg && b.kind == DMR_BURST_PI_HEADER) {
+			if (mode == 1 && b.kind == DMR_BURST_PI_HEADER) {
 				b.payload[0] = 0x05;
 				uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ DMR_CRC_MASK_PI);
 				b.payload[10] = (uint8_t)(crc >> 8);
 				b.payload[11] = (uint8_t)crc;
 			}
+			if (b.kind == DMR_BURST_VOICE && b.voice_index == 5) {
+				memcpy(b.lc, rx_lc, sizeof b.lc);
+				b.lc_valid = true;
+			}
+			if (mode == 3)
+				CHECK(hw.rx_hz == aes_hz);
 			sim_rx(&b);
 			run(60);
 			rx_bursts += a->kind == DMR_BURST_VOICE;
@@ -4887,14 +4923,32 @@ static void test_dmr_voice_features(void)
 		dmr_call_get_stats(&rx1);
 		ambeVoiceGetStats(&voice1);
 		CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->state == RDMR_RX && d->call.encrypted);
-		CHECK(dmr_call_view()->caller.pi_alg == (short_alg ? 0x05 : 0x25));
-		CHECK(d->call.pi_header && rx1.rx_pi_headers == rx0.rx_pi_headers + 1);
-		CHECK(rx_bursts > 0 && rx1.rx_voice_bursts == rx0.rx_voice_bursts + rx_bursts);
-		CHECK(rx1.rx_enc_dropped == rx0.rx_enc_dropped);
-		CHECK(voice1.rx_in == voice0.rx_in + rx_bursts * 3 && voice1.rx_frames > voice0.rx_frames);
+		CHECK(dmr_call_view()->caller.pi_alg == (mode == 1 ? 0x05 : 0x25));
+		unsigned played = rx1.rx_voice_bursts - rx0.rx_voice_bursts;
+		if (missing_pi) {
+			CHECK(!d->call.pi_header && dmr_call_view()->caller.pi_late);
+			CHECK(rx1.rx_pi_headers == rx0.rx_pi_headers && rx1.rx_aes_late == rx0.rx_aes_late + 1);
+			CHECK(played > 0 && played < rx_bursts && rx1.rx_enc_dropped > rx0.rx_enc_dropped);
+		} else {
+			CHECK(d->call.pi_header && rx1.rx_pi_headers == rx0.rx_pi_headers + 1);
+			CHECK(rx_bursts > 0 && played == rx_bursts);
+			CHECK(rx1.rx_enc_dropped == rx0.rx_enc_dropped);
+		}
+		CHECK(voice1.rx_in == voice0.rx_in + played * 3 && voice1.rx_frames > voice0.rx_frames);
 		CHECK(voice1.rx_bad == voice0.rx_bad);
+#if CONFIG_DUAL_WATCH
+		if (mode == 3)
+			CHECK(sm.view.scan == SCAN_DUAL && sm.view.scan_phase == SCAN_PH_HOLD && hw.rx_hz == aes_hz);
+#endif
 		burst_lc(rx_lc, 2, true);
 		run(100);
+#if CONFIG_DUAL_WATCH
+		if (mode == 3) {
+			radio_req_dual(NULL, 0);
+			hw.st.noise = 120;
+			hw.st.rssi_dbm = -120;
+		}
+#endif
 	}
 	aud.feed = false;
 	// The next over's MI is the word after the last superframe the first sent: its positions follow on

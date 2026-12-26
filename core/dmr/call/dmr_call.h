@@ -181,6 +181,7 @@ typedef struct {
 	bool late_entry;	// acquired from the embedded LC, no header heard
 	bool emergency;		// the emergency service option
 	bool pi_header;		// a PI header (data type 0) was heard for this call
+	bool pi_late;		// the MI came from voice signaling; algorithm and key ID are the channel's
 	uint8_t pi_alg;		// in the DMRA layout (alg, 0x10, key ID, MI, 3 octets): the algorithm ID
 	uint8_t pi_key;		// ... the key ID
 	uint32_t pi_mi;		// ... and the message indicator
@@ -342,6 +343,7 @@ typedef struct {
 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
 	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
+	uint32_t rx_aes_late;		// AES calls acquired from voice signaling after the opening PI header was missed
 	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
 	uint32_t rx_alias_complete;	// talker aliases completed
 	uint32_t tx_alias_lcs;		// superframes sent with a talker alias block instead of the voice LC

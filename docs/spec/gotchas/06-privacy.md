@@ -15,7 +15,8 @@ A; it is unverified on the HR_C5000 and HR_C7000.
 
 **6.4 PI headers carry the MI.** MI-based schemes need the modem to send and receive a PI header (data type 0). The
 call stack receives them and keeps the algorithm, key ID and MI; such a call plays only through the crypt hook with a
-key for them (dmr-voice.md 5, 5.1). On receive, a call joined late, PI header missed, is not played until the next
-PI header: reading the late-entry MI from the voice bursts is not implemented (#863). Our overs send both
+key for them (dmr-voice.md 5, 5.1). A provisioned AES channel can also acquire the repeated MI from a complete
+superframe of voice signaling when the PI header was missed. Its next superframe uses that MI; burst F still
+belongs to the previous one. Partial signaling, ambiguous FEC and a failed CRC must not start playback. Our overs send both
 (dmr-voice.md 5.1): the modem driver sets burst F's field from the PI header it sends, so a call that a repeater or a
 hotspot passes on has the field too.

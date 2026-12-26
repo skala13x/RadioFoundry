@@ -117,9 +117,10 @@ NXDN (**RAN 1 9600**) and the receive DG-ID on YSF (**DG 05**). Small displays s
 **05**.
 
 DMR AES-256 channels show **DMR**, with their timeslot and color code. When caller details are not available, an
-incoming call says **DMR call**. For AES reception, the radio must hear the opening privacy header; alternating
-between channels can miss the header. If AES calls remain silent, stop dual watch and stay on the AES channel before
-the next call ([DMR privacy](09-dmr.md#privacy)).
+incoming call says **DMR call**. If dual watch misses an AES call's opening privacy header, the radio can start
+playing after receiving the repeated message indicator, using the AES key configured for that channel.
+The receiver stays on an acquired call while the call continues. Switching between channels can still miss the
+beginning of a call; use a single channel when the first words matter ([DMR privacy](09-dmr.md#privacy)).
 
 | You see | It means |
 |---|---|

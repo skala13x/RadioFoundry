@@ -12,8 +12,13 @@
 #if CONFIG_SFR
 #include "dmr/sfr.h"
 #endif
-#if CONFIG_SFR
+#if CONFIG_SFR || CONFIG_DMR_AES
 #include "dmr/ambe/ambeFec.h"
+#endif
+#if CONFIG_DMR_AES
+#include "dmr/dmrAes.h"
+#endif
+#if CONFIG_SFR
 #define SFR_DUALPATH_DEPTH	3	// bursts held: the repeat of the first comes 90 ms later, after the talker's next
 #endif
 
@@ -160,6 +165,10 @@ static struct {
 	bool crypt_have;	// crypt_n is known
 	uint32_t crypt_n;	// the last burst played, counted from burst A of superframe 0
 	uint32_t crypt_pi_ms;	// the PI header heard
+	uint32_t crypt_pi_slot;	// voice signaling's burst F; a slot counter survives delayed delivery
+	uint32_t crypt_le_words[3];	// public MI signaling, one Golay word per frame position across A-F
+	uint32_t crypt_le_mi;	// the next superframe's MI, once its signaling passed FEC and CRC
+	uint8_t crypt_le_next;	// next burst index to collect; 0 waits for A, 6 has the next superframe's MI
 #endif
 
 	// repeater outbound
@@ -791,10 +800,12 @@ static void rx_pi_drop(void)
 	dmr_caller_t *c = &s.view.caller;
 
 	c->pi_header = false;
+	c->pi_late = false;
 	c->pi_alg = c->pi_key = 0;
 	c->pi_mi = 0;
 #if CONFIG_DMR_AES
 	s.crypt_have = false;
+	s.crypt_le_next = 0;
 #endif
 }
 
@@ -865,7 +876,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	bool was_encrypted = continuing && !next_over && c->encrypted;
 
 	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says)
-	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || (was_encrypted && (!settled || c->pi_header));
+	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || (was_encrypted && (!settled || c->pi_header || c->pi_late));
 	// From a header (FEC and CRC), at once; from an embedded LC, once the next one agrees
 	s.emg_wait = late && (l.svc & DMR_SVC_EMERGENCY) != 0;
 	c->emergency = !late && (l.svc & DMR_SVC_EMERGENCY) != 0;
@@ -876,6 +887,9 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	if (next_over || (!continuing && !resumed))
 		rx_pi_drop();
 	if (!continuing) {
+#if CONFIG_DMR_AES
+		s.crypt_le_next = 0;
+#endif
 		// Only to a call whose LC says it is encrypted: a stray PI header must not send a clear call through the hook
 		// A late entry can take two superframes to find its LC. No longer: the header could be another over's
 		// A resumed call that has this header already counts from when it was first heard
@@ -883,6 +897,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		    !(resumed && c->pi_header && c->pi_mi == s.pi_pending_mi) &&
 		    !elapsed(now, s.pi_pending_ms, true, fade_ms() + (late ? 12 * VOICE_PERIOD_MS : 0))) {
 			c->pi_header = true;	// heard just before the call was acquired
+			c->pi_late = false;
 			c->pi_alg = s.pi_pending_alg;
 			c->pi_key = s.pi_pending_key;
 			c->pi_mi = s.pi_pending_mi;
@@ -966,6 +981,93 @@ static void rx_recheck(uint32_t now)
 }
 
 #if CONFIG_DMR_AES
+// The late-entry Golay words use a data-dependent change to two parity bits (dmr-voice.md 5.1). Try both encodings
+// with the existing decoder and accept only the one whose decoded data selects that encoding.
+static bool crypt_le_word(uint32_t word, uint16_t *data)
+{
+	bool found = false;
+	for (unsigned flip = 0; flip < 2; flip++) {
+		uint16_t d;
+		if (ambeGolay24Decode(word ^ (flip ? 0x201u : 0), &d) < 0)
+			continue;
+		unsigned parity = d & 0xdcu;
+		parity ^= parity >> 4;
+		parity ^= parity >> 2;
+		parity ^= parity >> 1;
+		if ((parity & 1u) != flip)
+			continue;
+		if (found && *data != d)
+			return false;
+		*data = d;
+		found = true;
+	}
+	return found;
+}
+
+static bool crypt_le_decode(uint32_t *mi)
+{
+	uint16_t data[3];
+	for (unsigned f = 0; f < 3; f++)
+		if (!crypt_le_word(s.crypt_le_words[f], &data[f]))
+			return false;
+	uint32_t value = ((uint32_t)data[0] << 20) | ((uint32_t)data[1] << 8) | (data[2] >> 4);
+	uint8_t crc = 0;
+	for (int bit = 31; bit >= 0; bit--) {
+		unsigned feedback = ((value >> bit) ^ (crc >> 3)) & 1u;
+		crc = (uint8_t)(((crc << 1) & 15u) ^ (feedback ? 3u : 0));
+	}
+	if ((data[2] & 15u) != (crc ^ 15u))
+		return false;
+	*mi = value;
+	return true;
+}
+
+static void crypt_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
+{
+	dmr_caller_t *c = &s.view.caller;
+	if (!c->encrypted || !s.cfg.crypt || !s.cfg.tx_crypt_required ||
+	    s.cfg.tx_crypt_alg != DMR_AES_ALG_AES256)
+		return;
+	if (c->pi_header && ((!c->pi_late && !s.rx_resumed) ||
+	    (c->pi_alg != DMR_AES_ALG_AES256 && c->pi_alg != 0x05) || c->pi_key != s.cfg.tx_crypt_key_id))
+		return;
+	if (s.crypt_le_next == 6) {
+		// Burst F advertises the following superframe. Its own voice still used the previous MI.
+		if (!c->pi_header && !c->pi_late)
+			stats.rx_aes_late++;
+		c->pi_late = true;
+		c->pi_alg = s.cfg.tx_crypt_alg;
+		c->pi_key = s.cfg.tx_crypt_key_id;
+		c->pi_mi = s.crypt_le_mi;
+		s.crypt_have = false;
+		s.dirty = true;
+		s.crypt_le_next = 0;
+	}
+	uint8_t i = b->voice_index % 6;
+	bool gap = slot && s.last_voice_slot ? slot - s.last_voice_slot != 2u : now - s.last_voice_ms > 90u;
+	if (i == 0) {
+		memset(s.crypt_le_words, 0, sizeof(s.crypt_le_words));
+	} else if (i != s.crypt_le_next || gap || s.crypt_le_next == 0) {
+		s.crypt_le_next = 0;
+		return;
+	}
+	for (unsigned f = 0; f < 3; f++) {
+		const uint8_t *frame = &b->payload[f * DMR_AMBE_FRAME_BYTES];
+		unsigned nibble = ((frame[8] & 1u) << 3) | ((frame[8] & 16u) >> 2) |
+				  ((frame[7] & 1u) << 1) | ((frame[7] & 16u) >> 4);
+		s.crypt_le_words[f] = (s.crypt_le_words[f] << 4) | nibble;
+	}
+	s.crypt_le_next = (uint8_t)(i + 1u);
+	if (i == 5) {
+		if (crypt_le_decode(&s.crypt_le_mi)) {
+			s.crypt_pi_ms = now;
+			s.crypt_pi_slot = slot;
+		} else {
+			s.crypt_le_next = 0;
+		}
+	}
+}
+
 // The burst number (from burst A of superframe 0, the one after the PI header) of burst i about to play: the next one
 // with that index, plus whole superframes when the slot counter (2 slots a burst) or the time (60 ms a burst) says some
 // went by unheard. The first burst after the PI header is placed by the time since it, to the nearest burst with its
@@ -976,7 +1078,10 @@ static void crypt_advance(uint8_t i, uint32_t now, uint32_t slot)
 	uint32_t n;
 
 	if (!s.crypt_have) {
-		est = (int32_t)((now - s.crypt_pi_ms) / VOICE_PERIOD_MS) - 1;
+		uint32_t gap = slot - s.crypt_pi_slot;
+		bool counted = s.view.caller.pi_late && slot != 0 && s.crypt_pi_slot != 0 &&
+			       gap <= 2u * (DMR_CALL_RESUME_MS / VOICE_PERIOD_MS + 6u);
+		est = (int32_t)(counted ? gap / 2 : (now - s.crypt_pi_ms) / VOICE_PERIOD_MS) - 1;
 		n = i;
 		while ((int32_t)n + 3 <= est)
 			n += 6;
@@ -1035,7 +1140,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		sink_lost((uint8_t)(missing * DMR_AMBE_FRAMES_PER_BURST));
 	}
 #if CONFIG_DMR_AES
-	if (s.view.caller.pi_header)
+	crypt_late_entry(b, now, slot);
+	if (s.view.caller.pi_header || s.view.caller.pi_late)
 		crypt_advance(i, now, slot);
 #endif
 	s.next_index = (uint8_t)((i + 1) % 6);
@@ -1044,7 +1150,7 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.last_voice_slot = slot;
 
 	// Not the EMB PI bit: that is the pre-emption and power control indicator (a reverse channel), not privacy
-	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header || s.view.caller.pi_late;
 
 	if (enc && !s.view.caller.encrypted) {
 		s.view.caller.encrypted = true;
@@ -1052,15 +1158,15 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		s.dirty = true;
 	}
 	uint8_t v[DMR_VOICE_BYTES];
-	bool pi = s.view.caller.pi_header;
+	bool pi = s.view.caller.pi_header || s.view.caller.pi_late;
 
 	memcpy(v, b->payload, DMR_VOICE_BYTES);
 	// A PI header: an MI-based scheme (docs/spec/gotchas.md 6.4) the static key hook can't undo, the crypt hook may.
 	// No key: never play the scrambled voice
 #if CONFIG_DMR_AES
-	bool drop = pi ? !s.cfg.crypt || !crypt_rx(v, i) : !s.cfg.privacy;
+	bool drop = pi ? !s.cfg.crypt || !crypt_rx(v, i) : s.cfg.tx_crypt_required || !s.cfg.privacy;
 #else
-	bool drop = pi || !s.cfg.privacy;
+	bool drop = pi || s.cfg.tx_crypt_required || !s.cfg.privacy;
 #endif
 	if (enc && drop) {
 		stats.rx_enc_dropped++;
@@ -1348,6 +1454,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 	if (!c->encrypted)
 		stats.rx_encrypted_calls++;
 	c->pi_header = true;
+	c->pi_late = false;
 	c->pi_alg = b->payload[0];
 	c->pi_key = b->payload[2];
 	c->pi_mi = mi;
@@ -1355,6 +1462,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 	s.rx_voice_heard = false;	// a new header: its over's voice is still to come
 #if CONFIG_DMR_AES
 	s.crypt_have = false;	// a new MI: superframe 0 starts at the next burst A
+	s.crypt_le_next = 0;
 	s.crypt_pi_ms = now;
 #endif
 	s.dirty = true;

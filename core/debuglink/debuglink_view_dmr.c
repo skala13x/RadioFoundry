@@ -133,6 +133,9 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 	case 1:
 		call(t, "call", &d->call);
 		dl_text(t, "call.late_entry=%u\n", d->late_entry);
+#if CONFIG_DMR_AES
+		dl_text(t, "call.pi_late=%u\n", cv->caller.pi_late);
+#endif
 		dl_text(t, "call.alias_complete=%u\n", cv->caller.alias_complete);
 		dl_text(t, "call.fid=%u\ncall.svc=%u\ncall.pi_alg=%u\ncall.pi_key=%u\n", cv->caller.fid, cv->caller.svc,
 			cv->caller.pi_alg, cv->caller.pi_key);
@@ -143,6 +146,9 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 			// Why received calls ended, and what the filters dropped: a call cut short shows here
 			dmr_call_stats_t c;
 			dmr_call_get_stats(&c);
+#if CONFIG_DMR_AES
+			dl_text(t, "call.rx_aes_late=%u\n", (unsigned)c.rx_aes_late);
+#endif
 			dl_text(t, "call.rx_end_term=%u\ncall.rx_end_sync=%u\ncall.rx_end_fade=%u\n", (unsigned)c.rx_end_term,
 				(unsigned)c.rx_end_sync, (unsigned)c.rx_end_fade);
 			dl_text(t, "call.rx_ts_dropped=%u\ncall.rx_cc_dropped=%u\ncall.rx_lc_taken=%u\n",

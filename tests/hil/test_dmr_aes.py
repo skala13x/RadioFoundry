@@ -18,6 +18,10 @@ test owns system CP_SYS and the traffic key family's last entry (TRAFFIC_SLOT) f
 test_aes_burst_f_tx (radio_tx, codeplug_write, the bench receives): an AES voice over on the same channel. Every voice
 burst F must carry the algorithm and key ID (dmr-voice.md 5.1), which a receiver that missed the PI header needs. A clear
 over right after it must not. The failure names the radio and the field it sent.
+
+test_aes_late_entry_signaling_rx (rf, codeplug_write): a headerless call carries known public MI signaling. With
+dual watch off and on, the radio must acquire that MI and pass voice to its decoder. The payload is synthetic,
+not encrypted speech; this checks modem transport and acquisition. Host tests check the decrypted voice.
 """
 import contextlib
 import struct
@@ -88,6 +92,63 @@ def _aes_channel(radio, freq):
         for k in keys + (TRAFFIC_SLOT,):
             L.cpkv_remove(k)
         select()
+
+
+def _late_entry_bursts(dst, cc, private=False):
+    """Known public MI signaling (dmrCallTest) over synthetic voice, with no opening LC or PI header."""
+    lc = dmr_burst.voice_lc(dst, BENCH_SRC, group=not private, so=0x40)
+    lc = lc[:1] + b"\x10" + lc[2:]
+    embedded = dmr_burst.embedded_lc(lc)
+    fragments = [embedded[32 * i:32 * (i + 1)] for i in range(4)]
+    field = dmr_burst.privacy_field(AES_ALG, KEY_ID)
+    fragments.append([(field >> (31 - bit)) & 1 for bit in range(32)])
+    signaling = (0x8C3, 0x92D, 0x983, 0xB36, 0xE42, 0x44C)
+    bursts = []
+    for _ in range(10):
+        for index, bits in enumerate(signaling):
+            voice = bytearray(dmr_burst.AMBE_SILENCE * 3)
+            for frame in range(3):
+                nibble = (bits >> (8 - 4 * frame)) & 15
+                offset = frame * 9
+                voice[offset + 8] = (voice[offset + 8] & 0xEE) | ((nibble >> 3) & 1) | ((nibble & 4) << 2)
+                voice[offset + 7] = (voice[offset + 7] & 0xEE) | ((nibble >> 1) & 1) | ((nibble & 1) << 4)
+            bursts.append(dmr_burst.voice_burst(index, cc, fragments[index - 1] if index else None, ambe=voice))
+    return bursts
+
+
+@pytest.mark.hil_channels("dmr", "watch")
+@pytest.mark.feature("dmr_aes")
+@pytest.mark.rf
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.parametrize("dual", [False, True])
+def test_aes_late_entry_signaling_rx(radio, sdr_bench, pytestconfig, dual):
+    if "DMR_AES" not in radio.features() or (dual and "DUAL_WATCH" not in radio.features()):
+        skip("not_built", "needs AES reception and, for the dual-watch case, dual watch")
+    if "call.rx_aes_late" not in radio.view(["dmr_call"]):
+        skip("not_built", "firmware without AES late-entry diagnostics")
+    freq = rig(pytestconfig, "dmr-freq")
+    other = radio.hil_channel("watch") if dual else None
+    with _aes_channel(radio, freq):
+        cc, dst, private = radio.dmr_call_target(rig(pytestconfig, "dmr-cc"), rig(pytestconfig, "dmr-tg"))
+        try:
+            if dual:
+                radio.link.scan("dual", other)
+                radio.wait_for(lambda v: v.get("scan") == "dual", sections=("features",), what="dual watch on")
+            before = radio.view(["dmr_call", "dmr_stats"])
+            with sdr_bench.lease():
+                sdr_bench.dmr_bursts(freq, cc, _late_entry_bursts(dst, cc, private))
+            after = radio.dmr_call_ended(["call.rx_voice_bursts", "call.rx_pi_headers"])
+            current = radio.view(["dmr_call"])
+            assert as_int(current["call.rx_aes_late"]) > as_int(before["call.rx_aes_late"]), current
+            assert current["call.pi_late"] == "1" and current["call.pi_alg"] == str(AES_ALG), current
+            assert current["call.pi_key"] == str(KEY_ID), current
+            assert as_int(after["call.rx_pi_headers"]) == as_int(before["call.rx_pi_headers"]), after
+            assert as_int(after["call.rx_voice_bursts"]) > as_int(before["call.rx_voice_bursts"]), after
+        finally:
+            if dual:
+                radio.link.scan("stop")
 
 
 @pytest.mark.hil_channels("dmr", "watch")

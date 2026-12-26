@@ -3,6 +3,7 @@
 // Register model -> C7000 engine -> board event drain -> call stack -> vocoder input.
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 #include "modem/hrc7000/hrc7000_dmr.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -20,6 +21,7 @@ static void *callback_ctx;
 static unsigned frames[2], wrong_caller, lost;
 static uint32_t wanted_src;
 static uint8_t family, chip_flip;
+static const uint16_t *mi_signaling;
 #define REG(off) regs[(off) / 4]
 
 static uint32_t time_us(void *ctx) { return now; }
@@ -101,6 +103,15 @@ static void voice(unsigned ts, unsigned index, bool with_lc)
 {
 	tick(ts);
 	memset(&buf[C7_VOICE_RAM], ts ? 0x22 : 0x11, 27);
+	if (mi_signaling) {
+		uint16_t bits = mi_signaling[index % 6];
+		for (unsigned f = 0; f < 3; f++) {
+			unsigned nibble = (bits >> (8u - 4u * f)) & 15u;
+			uint8_t *frame = &buf[C7_VOICE_RAM + f * 9];
+			frame[8] = (uint8_t)((frame[8] & 0xee) | ((nibble >> 3) & 1u) | ((nibble & 4u) << 2));
+			frame[7] = (uint8_t)((frame[7] & 0xee) | ((nibble >> 1) & 1u) | ((nibble & 1u) << 4));
+		}
+	}
 	if (with_lc)
 		memcpy(&buf[C7_RX_RAM], lc[ts], 9);
 	interrupt(info(ts, index % 6 + 1, 0), (1u << 3) | (with_lc ? 1u << 2 : 0));
@@ -111,6 +122,7 @@ static void setup(unsigned selected, bool direct, bool monitor, unsigned flip)
 	memset(buf, 0, sizeof buf);
 	memset(frames, 0, sizeof frames);
 	wrong_caller = lost = 0;
+	mi_signaling = NULL;
 	now = 1000000;
 	family = direct ? 0 : 1;
 	chip_flip = (uint8_t)flip;
@@ -170,6 +182,46 @@ static void two_slots(unsigned selected, bool late, bool monitor, unsigned flip)
 	dmr_call_stop();
 }
 
+#if CONFIG_DMR_AES
+static unsigned crypt_bursts;
+
+static bool crypt_frame(uint8_t voice[27], const struct dmr_crypt_pos *pos, bool tx, void *ctx)
+{
+	CHECK(!tx && pos->alg == 0x25 && pos->key_id == 5 && pos->mi == 0x899C283D);
+	CHECK(pos->voice_index == crypt_bursts % 6);
+	crypt_bursts++;
+	return true;
+}
+
+static void aes_late_entry(unsigned selected, unsigned flip)
+{
+	static const uint16_t signaling[6] = { 0x8C3, 0x92D, 0x983, 0xB36, 0xE42, 0x44C };
+	setup(selected, true, false, flip);
+	lc[selected][1] = 0x10;
+	lc[selected][2] = DMR_SVC_PRIVACY;
+	dmr_call_config_t cfg;
+	dmr_call_config_default(&cfg);
+	cfg.ts = (uint8_t)(selected + 1);
+	cfg.talk_target.id = 91;
+	cfg.tx_crypt_required = true;
+	cfg.tx_crypt_alg = 0x25;
+	cfg.tx_crypt_key_id = 5;
+	cfg.crypt = crypt_frame;
+	dmr_call_configure(&cfg);
+	mi_signaling = signaling;
+	crypt_bursts = 0;
+	embedded(selected);
+	for (unsigned n = 0; n < 12; n++) {
+		voice(selected, n % 6, false);
+		tick(selected ^ 1u);
+	}
+	const dmr_call_view_t *v = dmr_call_view();
+	CHECK(v->caller.pi_late && !v->caller.pi_header && v->caller.pi_mi == 0x899C283D);
+	CHECK(crypt_bursts == 6 && frames[selected] == 18 && frames[selected ^ 1u] == 0 && wrong_caller == 0);
+	dmr_call_stop();
+}
+#endif
+
 int main(void)
 {
 	for (unsigned ts = 0; ts < 2; ts++)
@@ -184,6 +236,11 @@ int main(void)
 	voice(0, 1, false);
 	CHECK(frames[0] == 6 && frames[1] == 0 && wrong_caller == 0);
 	dmr_call_stop();
+#if CONFIG_DMR_AES
+	for (unsigned ts = 0; ts < 2; ts++)
+		for (unsigned flip = 0; flip < 2; flip++)
+			aes_late_entry(ts, flip);
+#endif
 	printf("hrc7000RxChainTest: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
 	return failures != 0;
 }

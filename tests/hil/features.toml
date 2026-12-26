@@ -147,7 +147,7 @@ switch = "DMR_AES"
 spec = "docs/spec/dmr-voice.md"
 source = ["core/dmr/dmrAes.c", "core/dmr/dmrAes.h", "core/dmr/call", "core/dmr/fec", "drivers/modem", "hal/hal_dmr_modem.h"]
 confirm = "burst F's key field, which each modem driver sends its own way"
-manual = ["A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up (the PI header missed), simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"]
+manual = ["A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up (the PI header missed), simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)", "Receive AES voice from another make with dual watch on and off, including a call joined after its PI header; check speech after acquisition (test_aes_late_entry_signaling_rx checks only metadata and the modem path)"]
 
 [feature.dmr_data_privacy]
 requires = "DMR_PRIVACY"

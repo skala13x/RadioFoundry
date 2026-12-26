@@ -13,6 +13,7 @@
 #include "dmr/dmrData.h"
 #include "sim/dmr_sim_modem.h"
 #include "dmr/dmrPrivacy.h"
+#include "dmr/dmrAes.h"
 #include "dmr/ambe/ambeFec.h"
 #include "dmr/fec/dmrFec.h"
 
@@ -4793,6 +4794,210 @@ static uint32_t crypt_mi_none(uint32_t now_ms, void *ctx)
 	return 0;	// no position usable
 }
 
+#if CONFIG_DMR_AES
+// The public MI signaling of a captured superframe (dmrAesTest), advertising MI 0x899C283D for the next one.
+static const uint16_t late_signaling[6] = { 0x8C3, 0x92D, 0x983, 0xB36, 0xE42, 0x44C };
+
+static void rx_late_signaling(uint8_t index, uint16_t bits, const uint8_t *lc)
+{
+	dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = index, .cc = 1, .ts = 1,
+		.crc_ok = true, .in_step = true, .len = 27 };
+	b.sync = index == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
+	memset(b.payload, 0x55, sizeof b.payload);
+	for (unsigned f = 0; f < 3; f++) {
+		unsigned nibble = (bits >> (8u - 4u * f)) & 15u;
+		uint8_t *frame = &b.payload[f * 9];
+		frame[8] = (uint8_t)((frame[8] & 0xee) | ((nibble >> 3) & 1u) | ((nibble & 4u) << 2));
+		frame[7] = (uint8_t)((frame[7] & 0xee) | ((nibble >> 1) & 1u) | ((nibble & 1u) << 4));
+	}
+	if (lc) {
+		memcpy(b.lc, lc, 9);
+		b.lc_valid = true;
+	}
+	sim_rx(&b);
+	run_ms(60);
+}
+
+static void test_crypt_late_entry(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	c.crypt = crypt_hook;
+	c.tx_crypt_required = true;
+	c.tx_crypt_alg = 0x25;
+	c.tx_crypt_key_id = 5;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[1] = 0x10;
+	lc[2] = DMR_SVC_PRIVACY;
+	for (unsigned first = 0; first < 6; first++) {
+		setup(&c);
+		crypt_n = 0;
+		// Both opening headers were missed, as when dual watch reaches a call in progress.
+		for (uint8_t i = (uint8_t)first; i < 6; i++)
+			rx_late_signaling(i, late_signaling[i], i == 5 ? lc : NULL);
+		for (uint8_t i = 0; i < 6; i++)
+			rx_late_signaling(i, late_signaling[i], i == 5 ? lc : NULL);
+		CHECK(sink_log.frames == 0 && crypt_n == 0 && !V()->caller.pi_header);
+		rx_late_signaling(0, 0, NULL);
+		CHECK(V()->caller.pi_late && V()->caller.pi_mi == 0x899C283D && !V()->caller.pi_header);
+		CHECK(sink_log.frames == 3 && crypt_n == 1);
+		CHECK(crypt_log[0].alg == 0x25 && crypt_log[0].key_id == 5 && crypt_log[0].mi == 0x899C283D &&
+		      crypt_log[0].superframe == 0 && crypt_log[0].voice_index == 0);
+		dmr_call_stats_t st;
+		dmr_call_get_stats(&st);
+		CHECK(st.rx_aes_late == 1 && st.rx_pi_headers == 0);
+		for (uint8_t i = 1; i < 6; i++)
+			rx_late_signaling(i, 0, NULL);
+		rx_late_signaling(0, 0, NULL);
+		CHECK(crypt_n == 7 && crypt_log[6].superframe == 1 && crypt_log[6].voice_index == 0);
+	}
+	// A missing burst discards the partial signaling; the following complete superframe can be used.
+	setup(&c);
+	crypt_n = 0;
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (uint8_t i = 0; i < 6; i++) {
+		if (i == 2)
+			run_ms(60);
+		else
+			rx_late_signaling(i, late_signaling[i], NULL);
+	}
+	rx_late_signaling(0, late_signaling[0], NULL);
+	CHECK(!V()->caller.pi_late && crypt_n == 0);
+	for (uint8_t i = 1; i < 6; i++)
+		rx_late_signaling(i, late_signaling[i], NULL);
+	rx_late_signaling(0, 0, NULL);
+	CHECK(V()->caller.pi_late && crypt_n == 1);
+	// Once acquired, an LC update cannot bypass the crypt hook's missing-key refusal.
+	lc[2] = 0;
+	crypt_key_id = 6;
+	unsigned before = sink_log.frames;
+	rx_late_signaling(1, 0, lc);
+	CHECK(V()->caller.pi_late && V()->caller.encrypted && sink_log.frames == before);
+	crypt_key_id = 5;
+	lc[2] = DMR_SVC_PRIVACY;
+	// Valid FEC but a wrong CRC never supplies a nonce.
+	setup(&c);
+	crypt_n = 0;
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	uint32_t bad_crc_word = ambeGolay24Encode(0x3d2) ^ 0x201u;
+	for (uint8_t i = 0; i < 6; i++) {
+		uint16_t bits = (uint16_t)((late_signaling[i] & 0xff0u) | ((bad_crc_word >> (4u * (5u - i))) & 15u));
+		rx_late_signaling(i, bits, NULL);
+	}
+	rx_late_signaling(0, 0, NULL);
+	CHECK(!V()->caller.pi_late && crypt_n == 0 && sink_log.frames == 0);
+	// Two errors in each signaling word are corrected; ambiguous or uncorrectable words stay muted.
+	for (unsigned errors = 2; errors <= 4; errors += 2) {
+		setup(&c);
+		crypt_n = 0;
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+		for (uint8_t i = 0; i < 6; i++) {
+			uint16_t bits = late_signaling[i];
+			if (i == 0 || i == 2 || (errors == 4 && (i == 1 || i == 5)))
+				bits ^= (uint16_t)(0x111u << (i % 4));
+			rx_late_signaling(i, bits, NULL);
+		}
+		rx_late_signaling(0, 0, NULL);
+		CHECK((crypt_n == 1 && V()->caller.pi_mi == 0x899C283D) == (errors == 2));
+	}
+	// A basic-privacy key must not process AES voice while its message indicator is unavailable.
+	dmrPrivacyKey_t basic = { .type = DMR_PRIVACY_MOTOROLA_BP, .key = 1 };
+	c.privacy = dmrPrivacyCallHook;
+	c.privacy_ctx = &basic;
+	setup(&c);
+	crypt_n = 0;
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (uint8_t i = 0; i < 6; i++)
+		rx_late_signaling(i, late_signaling[i], NULL);
+	CHECK(sink_log.frames == 0 && crypt_n == 0);
+	rx_late_signaling(0, 0, NULL);
+	CHECK(sink_log.frames == 3 && crypt_n == 1);
+	c.privacy = NULL;
+	c.privacy_ctx = NULL;
+	// Without a provisioned AES channel, signaling never chooses an algorithm or key for the receiver.
+	c.tx_crypt_required = false;
+	setup(&c);
+	crypt_n = 0;
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (uint8_t i = 0; i < 6; i++)
+		rx_late_signaling(i, late_signaling[i], NULL);
+	rx_late_signaling(0, 0, NULL);
+	CHECK(!V()->caller.pi_late && crypt_n == 0 && sink_log.frames == 0);
+}
+
+static void test_aes_late_plaintext(unsigned mode)
+{
+	dmrAesState_t tx, rx;
+	dmrAesSeq_t sequence;
+	uint8_t key[DMR_AES_KEY_BYTES], lc[9];
+	for (unsigned i = 0; i < sizeof key; i++)
+		key[i] = (uint8_t)i;
+	dmrAesStateInit(&tx);
+	dmrAesStateInit(&rx);
+	CHECK(dmrAesSetKey(&tx, 0, DMR_AES_ALG_AES256, 5, key));
+	CHECK(dmrAesSetKey(&rx, 0, DMR_AES_ALG_AES256, 5, key));
+	dmrAesSeqInit(&sequence);
+	sequence.tx_mi = 0x12345678;
+	sequence.left = DMR_AES_SF_MAX;
+	tx.seq = &sequence;
+	dmr_call_config_t c = base_cfg();
+	c.crypt = dmrAesCallHook;
+	c.crypt_ctx = &rx;
+	c.tx_crypt_required = true;
+	c.tx_crypt_alg = DMR_AES_ALG_AES256;
+	c.tx_crypt_key_id = 5;
+	setup(&c);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[1] = 0x10;
+	lc[2] = DMR_SVC_PRIVACY;
+	// Join at C without either header. Each frame has known parameters, so a wrong MI or burst position fails.
+	for (unsigned n = 2; n < 30; n++) {
+		// A modem can report queued bursts close together after an entire superframe was lost.
+		if (mode == 2 && n >= 12 && n < 18)
+			continue;
+		uint8_t clear[27];
+		for (unsigned f = 0; f < 3; f++) {
+			uint8_t bits[AMBE_PARAM_BITS];
+			for (unsigned k = 0; k < sizeof bits; k++)
+				bits[k] = (uint8_t)(((k * 7u + f * 11u + n * 3u) >> 2) & 1u);
+			ambeFecEncode(bits, &clear[f * 9]);
+		}
+		dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(n % 6), .cc = 1, .ts = 1,
+			.crc_ok = true, .in_step = true, .len = 27 };
+		b.sync = n % 6 == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
+		memcpy(b.payload, clear, sizeof clear);
+		struct dmr_crypt_pos pos = { .alg = DMR_AES_ALG_AES256, .key_id = 5, .mi = sequence.tx_mi,
+			.superframe = n / 6, .voice_index = b.voice_index };
+		CHECK(dmrAesCallHook(b.payload, &pos, true, &tx));
+		if (b.voice_index == 5) {
+			memcpy(b.lc, lc, sizeof lc);
+			b.lc_valid = true;
+		}
+		unsigned before = sink_log.frames;
+		if (mode)
+			sim_rx_at(&b, 1000u + 2u * n);
+		else
+			sim_rx(&b);
+		run_ms(mode ? 10 : 60);
+		if (n < 12) {
+			CHECK(sink_log.frames == 0);
+		} else {
+			CHECK(sink_log.frames == before + 3);
+			for (unsigned k = 0; k < 9; k++) {
+				uint8_t mask = k >= 7 ? 0xee : 0xff;
+				CHECK(((sink_log.last[k] ^ clear[18 + k]) & mask) == 0);
+			}
+		}
+	}
+	CHECK(V()->caller.pi_late && !V()->caller.pi_header && sink_log.frames == (mode == 2 ? 36u : 54u));
+}
+#endif
+
 // A modem that voices a call itself (SCT) gives the stack its bursts late and in batches after a stalled task, their
 // slot counts one burst (two slots) apart from the header, whenever they arrive (issue 1731). Every burst plays, at its
 // own superframe: a batch isn't taken as bursts lost, nor a step of two as the other slot
@@ -6851,6 +7056,11 @@ int main(void)
 	test_pi_header_and_emergency();
 	test_crypt_hook();
 	test_crypt_batched();
+#if CONFIG_DMR_AES
+	test_crypt_late_entry();
+	for (unsigned mode = 0; mode < 3; mode++)
+		test_aes_late_plaintext(mode);
+#endif
 	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();
