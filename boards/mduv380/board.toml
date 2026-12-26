@@ -53,7 +53,7 @@ values = [
 # for Spectrum and YSF in the 720 KB app region. The maximal build covers satellite tracking with Spanish.
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 174592
+ram_static = 170496
 extra = [
 	{ name = "italian", make = ["CONFIG_LANG_IT=y", "CONFIG_LANG_DEFAULT_IT=y", "CONFIG_SATELLITE_TLE=n"] },
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_LANG_ES=n", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },

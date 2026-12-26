@@ -73,7 +73,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 93696
+ram_static = 92160
 # Spectrum fits beside DMR and NXDN when the P25 codec and its buffers are left out (config.mk).
 extra = [
 	{ name = "spectrum", make = ["CONFIG_SPECTRUM=y", "CONFIG_P25=n"] },

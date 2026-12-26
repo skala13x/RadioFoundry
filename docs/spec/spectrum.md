@@ -30,7 +30,8 @@ alerts continue. The beep watchdog releases a stalled PCM route without requirin
 operating requests close it first.
 
 Stop or a failed retune restores the original frequency and mode, including the manual talk target and hear-all
-latch. A paused dual watch resumes on that selected pane with a fresh listen/settle deadline, and the second
+latch. The restored DMR view reports the chosen talk target before the next call-stack poll.
+A paused dual watch resumes on that selected pane with a fresh listen/settle deadline, and the second
 receiver is re-engaged where available. A watch that was off stays off. The UI retains its pair and saved On flag;
 it records any interrupted call as ended without talk back and ignores analyzer readings when caching pane settings.
 Repeated STOP is harmless. An explicit scan stop or channel change closes the analyzer first, then follows its
