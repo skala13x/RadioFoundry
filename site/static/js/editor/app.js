@@ -9,7 +9,7 @@ import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js";
+import { LIMITS, aprsForOlder, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
@@ -22,7 +22,7 @@ import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
-import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
+import { systemsTab, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, areaUnreadable, dropUnreadable, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
@@ -139,8 +139,7 @@ function refresh() {
 		rxLists: S.model.rxLists.length, dtmfContacts: S.model.dtmfContacts.length, aprs: S.model.aprs.length,
 		systems: S.model.systems?.length || 0, iddb: S.model.iddb?.count || 0, problems: p.length,
 	};
-	// the Systems tab only where a mode that has systems is offered, or the codeplug has systems
-	tabs.replaceChildren(...TABS.filter((k) => k !== "systems" || systemsShown(S.model, features())).map((k) => {
+	tabs.replaceChildren(...TABS.map((k) => {
 		const b = h("button", { type: "button", role: "tab", "aria-selected": String(S.tab === k), class: k === "problems" && errors ? "has-errors" : "",
 			onclick: () => show(k) }, t(`editor.tab.${k}`), k in counts && k !== "radio" ? h("span", { class: "ed-count" }, String(counts[k])) : null);
 		return b;
@@ -530,6 +529,7 @@ function radioTab() {
 			field("privateHang", t("editor.general.private_hang"), 3, t("editor.general.hang_help"), num(0, 255)),
 			field("arsServer", t("editor.general.ars_server"), 8, t("editor.general.ars_server_help"), areaKey("arsServer")),
 			field("ipGateway", t("editor.general.ip_gateway"), 8, t("editor.general.ip_gateway_help"), areaKey("ipGateway")),
+			field("aprsDmrDst", t("editor.general.aprs_dmr_dst"), 8, t("editor.general.aprs_dmr_dst_help"), areaKey("aprsDmrDst")),
 			onOff("callEndTone", t("editor.general.call_end_tone")),
 			onOff("totWarnTone", t("editor.general.tot_warn_tone")),
 			onOff("batteryTone", t("editor.general.battery_tone")),
@@ -1150,10 +1150,15 @@ async function planWrite() {
 		// radio's unit IDs: the rest of its identity is still kept, and the dialog says so
 		const { kept, unitsFull } = keepFor(file, c.image, S.model.opened ?? null);
 		const differs = identityDiffers(file, kept);
-		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
-		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
+		// want: the bytes for this radio, its APRS records in a form its firmware reads; img stays the model's
+		const plan = async (img) => {
+			const want = c.transport.aprsCps ? img : aprsForOlder(img, c.image);
+			return { img, want, ...await c.transport.plan(want, c.image, { iddb, cache: c.cache }) };
+		};
+		const plans = { file: await plan(file) };
+		plans.kept = differs ? await plan(kept) : plans.file;
 		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
+		const choice = () => (keep ? plans.kept : plans.file);
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
@@ -1243,7 +1248,7 @@ function keepPref(v) {
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+function writeChosen(c, { img, want }, iddb, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1261,7 +1266,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			if (iddb) c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbChanged = false;
-			written(S.model, want);
+			written(S.model, img);
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;

@@ -230,7 +230,7 @@ test("import: every table and setting qdmr's file holds", () => {
 
 	// qdmr has no ARS server or IP gateway: the settings area's keys stay absent
 	assert.deepEqual(m.general, { radioName: "Q0TST", dmrId: 9990567, groupHang: 6, privateHang: 10, bootLine1: "Test Radio", bootLine2: "Q0TST",
-		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null,
+		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null, aprsDmrDst: null,
 		sigBegin: null, sigEnd: null, sigIdle: null });
 	assert.deepEqual(m.contacts.map((c) => [c.number, c.name, c.id, c.type, c.timeslot]),
 		[[1, "TG 9", 9, "group", 0], [2, "Echo Test", 9990, "private", 2], [3, "201", 201, "group", 0], [4, "All Call", 0xFFFFFF, "all", 0]]);
@@ -566,7 +566,7 @@ test("dmrconf encodes the exported YAML to the same channels, contacts, lists an
 		execFileSync("dmrconf", ["encode", "-y", "-R", "openuv380", join(dir, "c.yaml"), join(dir, "c.dfu")], { stdio: "pipe" });
 		const q = decode(fromDfu(new Uint8Array(readFileSync(join(dir, "c.dfu")))));
 		const ours = decode(encode(m));
-		// qdmr's encoder doesn't write squelch, hang times or APRS symbols as characters, and writes no TX contact
+		// qdmr's encoder doesn't write squelch or hang times, and writes no TX contact
 		// when a channel has an RX group list: compare the rest
 		const keys = ["name", "rxHz", "txHz", "mode", "power", "tot", "rxTone", "txTone", "bw", "rxOnly", "allSkip", "zoneSkip", "vox", "colorCode", "timeslot", "dmrId", "noBeep", "noEco", "aliasTs1", "aliasTs2"];
 		const pick = (c) => ({ ...Object.fromEntries(keys.map((k) => [k, c[k]])), rxList: c.rxList?.name ?? null, contact: c.rxList ? null : c.contact?.name ?? null });
@@ -577,8 +577,8 @@ test("dmrconf encodes the exported YAML to the same channels, contacts, lists an
 		assert.deepEqual(q.dtmfContacts.map((d) => [d.name, d.code]), ours.dtmfContacts.map((d) => [d.name, d.code]));
 		assert.deepEqual([q.general.radioName, q.general.dmrId, q.general.bootLine1, q.general.bootLine2],
 			[ours.general.radioName, ours.general.dmrId, ours.general.bootLine1, ours.general.bootLine2]);
-		assert.deepEqual(q.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.comment, a.baud300, a.qsy]),
-			ours.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.comment, a.baud300, a.qsy]));
+		assert.deepEqual(q.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.symTable, a.symCode, a.comment, a.baud300, a.qsy]),
+			ours.aprs.map((a) => [a.name, a.ssid, a.path1, a.path2, a.symTable, a.symCode, a.comment, a.baud300, a.qsy]));
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
